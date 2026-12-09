@@ -1,0 +1,10 @@
+{
+  "description": "Streamline management of home appliances for GFA Corp with a user-friendly interface for inventory, sales, and reporting tailored for retail and distribution.",
+  "robots": {
+    "index": false
+  },
+  "accessibility": {
+    "addBypassLinks": false,
+    "ignoreReducedMotion": false
+  }
+}
