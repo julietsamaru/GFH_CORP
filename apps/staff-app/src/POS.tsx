@@ -5,13 +5,14 @@ import { useSalesStore } from "./sales-store";
 import { useInventoryStore } from "./inventory-store";
 import { formatCurrency } from "./design-system/format";
 import { useToast } from "./design-system/toast";
+import { supabase } from "./lib/supabase";
 
 type CatalogProduct = (typeof PRODUCTS)[number];
 type CartLine = { product: CatalogProduct; qty: number };
 
 export default function POS() {
-  const { orders, addOrder } = useSalesStore();
-  const { products: inventory, deductStock } = useInventoryStore();
+  const { addOrder } = useSalesStore();
+  const { products: inventory, refreshStock } = useInventoryStore();
   const toast = useToast();
 
   const [search, setSearch] = useState("");
@@ -106,7 +107,7 @@ export default function POS() {
     );
   }
 
-  function completeSale() {
+  async function completeSale() {
     if (processingRef.current) return;
 
     if (cart.length === 0) {
@@ -121,59 +122,90 @@ export default function POS() {
 
     const orderNumber = `POS-${Date.now()}`;
 
-    const items: OrderLine[] = cart.map((line) => ({
-      productId: line.product.id,
-      productName: line.product.name,
-      sku: line.product.sku,
-      qty: line.qty,
-      unitPrice: line.product.retailPrice,
-    }));
-
-    const order: SalesOrder = {
-      id: Date.now(),
-      orderNumber,
-      customerId: 0,
-      customerName: customerName.trim() || "Walk-in Customer",
-      date: new Date().toISOString().slice(0, 10),
-      items,
-      total,
-      status: "Paid",
-      installment: false,
-      warrantyAddon: false,
-      installation: "",
-      notes: `Walk-in POS sale. Cash received: ${formatCurrency(cash)}. Change: ${formatCurrency(change)}.`,
-    };
-
     processingRef.current = true;
     setProcessing(true);
 
-    const result = deductStock(
-      cart.map((line) => ({
-        sku: line.product.sku,
-        qty: line.qty,
-      })),
-      orderNumber
-    );
+    try {
+      const { data, error } = await supabase.rpc("complete_pos_sale", {
+        p_sale_number: orderNumber,
+        p_items: cart.map((line) => ({
+          sku: line.product.sku,
+          qty: line.qty,
+        })),
+        p_customer_name: customerName.trim() || "Walk-in Customer",
+        p_cash_received: cash,
+      });
 
-    if (!result.success) {
-      toast(result.message || "Unable to complete sale. Please check stock.", "red");
+      if (error) {
+        throw error;
+      }
+
+      const sale = data as {
+        success: boolean;
+        message?: string;
+        sale_id: number;
+        sale_number: string;
+        total: number;
+        cash_received: number;
+        change_due: number;
+        items: {
+          productName: string;
+          sku: string;
+          qty: number;
+          unitPrice: number;
+        }[];
+      };
+
+      if (!sale?.success) {
+        toast(sale?.message || "Unable to complete sale.", "red");
+        return;
+      }
+
+      const savedOrder: SalesOrder = {
+        id: Number(sale.sale_id),
+        orderNumber: sale.sale_number,
+        customerId: 0,
+        customerName: customerName.trim() || "Walk-in Customer",
+        date: new Date().toISOString().slice(0, 10),
+        items: (sale.items ?? []).map((item) => ({
+          productId: PRODUCTS.find((product) => product.sku === item.sku)?.id ?? 0,
+          productName: item.productName,
+          sku: item.sku,
+          qty: Number(item.qty),
+          unitPrice: Number(item.unitPrice),
+        })),
+        total: Number(sale.total),
+        status: "Paid",
+        installment: false,
+        warrantyAddon: false,
+        installation: "",
+        notes: `Walk-in POS sale. Cash received: ${formatCurrency(Number(sale.cash_received))}. Change: ${formatCurrency(Number(sale.change_due))}.`,
+      };
+
+      addOrder(savedOrder);
+      setReceipt(savedOrder);
+      setCart([]);
+      setCashReceived("");
+      setCustomerName("");
+      setSearch("");
+
+      const stockRefresh = await refreshStock();
+
+      if (!stockRefresh.success) {
+        toast("Sale saved, but inventory display could not refresh. Please refresh the page.", "amber");
+      } else {
+        toast("Sale completed and saved successfully.", "green");
+      }
+    } catch (error) {
+      toast(
+        error instanceof Error ? error.message : "Unable to complete sale. Please try again.",
+        "red"
+      );
+    } finally {
       processingRef.current = false;
       setProcessing(false);
-      return;
     }
-
-    addOrder(order);
-    setReceipt(order);
-    setCart([]);
-    setCashReceived("");
-    setCustomerName("");
-    setSearch("");
-    toast("Sale completed successfully.", "green");
-
-    processingRef.current = false;
-    setProcessing(false);
   }
-
   const pageStyle = {
     fontFamily: "Arial, sans-serif",
     color: "#243247",
@@ -446,8 +478,9 @@ export default function POS() {
       )}
 
       <div className="no-print" style={{ marginTop: 18, color: "#7b899b", fontSize: 11 }}>
-        POS transactions are currently held in application memory. Permanent database storage will be connected during the Supabase integration.
+        POS transactions are saved in the database. Stock quantities are synchronized with the shared inventory.
       </div>
     </div>
   );
 }
+

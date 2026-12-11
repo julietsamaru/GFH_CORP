@@ -1,8 +1,10 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+﻿import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { supabase } from "./lib/supabase";
 import { PRODUCTS, deriveStatus, type Product } from "./data/inventory";
 
 interface InventoryStore {
   products: Product[];
+  refreshStock: () => Promise<{ success: boolean; message?: string }>;
   deductStock: (items: { sku: string; qty: number }[], orderNumber: string) => { success: boolean; message?: string };
   adjustStock: (id: number, delta: number, reason: string, note: string) => void;
 }
@@ -11,6 +13,46 @@ const InventoryStoreContext = createContext<InventoryStore | null>(null);
 
 export function InventoryStoreProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
+
+  useEffect(() => {
+    void refreshStock().then((result) => {
+      if (!result.success) {
+        console.error("Unable to load current inventory:", result.message);
+      }
+    });
+  }, []);
+
+  async function refreshStock() {
+    const { data, error } = await supabase
+      .from("products")
+      .select("sku, stock_count");
+
+    if (error) {
+      return { success: false, message: error.message };
+    }
+
+    const stockBySku = new Map(
+      (data ?? []).map((item) => [item.sku, item.stock_count])
+    );
+
+    setProducts((current) =>
+      current.map((product) => {
+        const databaseQty = stockBySku.get(product.sku);
+
+        if (databaseQty === undefined || databaseQty === null) {
+          return product;
+        }
+
+        return {
+          ...product,
+          qty: databaseQty,
+          status: deriveStatus(databaseQty, product.reorderLevel),
+        };
+      })
+    );
+
+    return { success: true };
+  }
 
   function deductStock(items: { sku: string; qty: number }[], orderNumber: string) {
     const current = products;
@@ -93,7 +135,7 @@ export function InventoryStoreProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <InventoryStoreContext.Provider value={{ products, deductStock, adjustStock }}>
+    <InventoryStoreContext.Provider value={{ products, refreshStock, deductStock, adjustStock }}>
       {children}
     </InventoryStoreContext.Provider>
   );
@@ -104,3 +146,4 @@ export function useInventoryStore() {
   if (!store) throw new Error("useInventoryStore must be used inside InventoryStoreProvider");
   return store;
 }
+
