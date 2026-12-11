@@ -1,13 +1,16 @@
-import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { SHOP_STORAGE_PREFIX, availableStock, publishOnlineOrder, readOnlineOrders, type CatalogProduct, type OnlineOrder } from "../../../../src/integration";
+import { signInWithPassword, signUpCustomer, updateMyProfile, signOut, isStaffRole, type Profile } from "../lib/auth";
+import { supabase } from "../lib/supabase";
 
 type Customer = { name: string; email: string; phone: string; address: string };
 type CartLine = { product: CatalogProduct; quantity: number };
 type Store = {
   customer: Customer | null;
   cart: CartLine[];
-  login: (email: string, password: string) => boolean;
-  register: (customer: Customer, password: string) => void;
+  login: (email: string, password: string) => Promise<string>;
+  register: (input: { name: string; email: string; phone: string; address: string; password: string }) => Promise<string>;
+  updateProfile: (fields: { name: string; phone: string; address: string }) => Promise<string>;
   updateCustomer: (profile: Pick<Customer, "name" | "phone" | "address">) => void;
   logout: () => void;
   addToCart: (product: CatalogProduct, quantity?: number) => void;
@@ -17,10 +20,8 @@ type Store = {
 };
 
 const CUSTOMER_KEY = `${SHOP_STORAGE_PREFIX}customer`;
-const USERS_KEY = `${SHOP_STORAGE_PREFIX}users`;
 const CART_KEY = `${SHOP_STORAGE_PREFIX}cart`;
 const ORDERS_KEY = `${SHOP_STORAGE_PREFIX}orders`;
-const SEEDED = [{ name: "Anna Reyes", email: "anna.reyes@gmail.com", phone: "0917 812 4488", address: "Las Piñas City", password: "1234" }];
 
 function read<T>(key: string, fallback: T): T {
   try {
@@ -50,39 +51,56 @@ export function StoreProvider({ children, onLogout }: { children: ReactNode; onL
     localStorage.setItem(CART_KEY, JSON.stringify(next));
   }
 
-  function login(email: string, password: string) {
-    const users = [...read<Array<Customer & { password: string }>>(USERS_KEY, []), ...SEEDED];
-    const match = users.find((user) => user.email.toLowerCase() === email.trim().toLowerCase() && user.password === password);
-    if (!match) return false;
-    const next = { name: match.name, email: match.email, phone: match.phone, address: match.address };
+  useEffect(() => {
+    // If the Supabase session is gone (expired or signed out), forget the saved customer.
+    supabase.auth.getSession().then(({ data }) => {
+      if (!data.session) {
+        setCustomer(null);
+        localStorage.removeItem(CUSTOMER_KEY);
+      }
+    });
+  }, []);
+
+  function rememberCustomer(profile: Profile) {
+    const next = { name: profile.fullName || profile.email, email: profile.email, phone: profile.phone, address: profile.address };
     setCustomer(next);
     localStorage.setItem(CUSTOMER_KEY, JSON.stringify(next));
-    return true;
   }
 
-  function register(next: Customer, password: string) {
-    const users = read<Array<Customer & { password: string }>>(USERS_KEY, []);
-    localStorage.setItem(USERS_KEY, JSON.stringify([...users.filter((user) => user.email.toLowerCase() !== next.email.toLowerCase()), { ...next, password }]));
+  async function login(email: string, password: string): Promise<string> {
+    const { profile, error } = await signInWithPassword(email, password);
+    if (!profile) return error;
+    if (isStaffRole(profile.role)) {
+      await signOut();
+      return "This is a staff account. Please sign in from the main login page.";
+    }
+    rememberCustomer(profile);
+    return "";
+  }
+
+  async function register(input: { name: string; email: string; phone: string; address: string; password: string }): Promise<string> {
+    const { profile, error } = await signUpCustomer(input);
+    if (!profile) return error;
+    rememberCustomer(profile);
+    return "";
+  }
+
+  async function updateProfile(fields: { name: string; phone: string; address: string }): Promise<string> {
+    const error = await updateMyProfile(fields);
+    if (error) return error;
+    if (!customer) return "";
+    const next = { ...customer, name: fields.name, phone: fields.phone, address: fields.address };
     setCustomer(next);
     localStorage.setItem(CUSTOMER_KEY, JSON.stringify(next));
+    return "";
   }
 
   function updateCustomer(profile: Pick<Customer, "name" | "phone" | "address">) {
-    if (!customer) return;
-    const next = { ...customer, ...profile };
-    const users = read<Array<Customer & { password: string }>>(USERS_KEY, []);
-    const credentials = [...users, ...SEEDED].find((user) => user.email.toLowerCase() === customer.email.toLowerCase());
-    setCustomer(next);
-    localStorage.setItem(CUSTOMER_KEY, JSON.stringify(next));
-    if (credentials) {
-      localStorage.setItem(USERS_KEY, JSON.stringify([
-        ...users.filter((user) => user.email.toLowerCase() !== customer.email.toLowerCase()),
-        { ...next, password: credentials.password },
-      ]));
-    }
+    void updateProfile(profile);
   }
 
   function logout() {
+    void signOut();
     setCustomer(null);
     localStorage.removeItem(CUSTOMER_KEY);
     onLogout?.();
@@ -125,7 +143,7 @@ export function StoreProvider({ children, onLogout }: { children: ReactNode; onL
   }
 
   const value = useMemo<Store>(() => ({
-    customer, cart, login, register, updateCustomer, logout, addToCart, setQuantity, placeOrder,
+    customer, cart, login, register, updateProfile, updateCustomer, logout, addToCart, setQuantity, placeOrder,
     orders: orders.filter((order) => !customer || order.customerEmail.toLowerCase() === customer.email.toLowerCase()),
   }), [customer, cart, orders]);
 

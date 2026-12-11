@@ -1,0 +1,77 @@
+import { supabase } from "./supabase";
+
+export type Role = "Admin" | "Manager" | "Staff" | "Customer";
+
+export interface Profile {
+  id: string;
+  email: string;
+  fullName: string;
+  role: Role;
+  phone: string;
+  address: string;
+}
+
+export const isStaffRole = (role: string) => role === "Admin" || role === "Manager" || role === "Staff";
+
+function toProfile(row: Record<string, unknown>): Profile {
+  return {
+    id: String(row.id),
+    email: String(row.email ?? ""),
+    fullName: String(row.full_name ?? ""),
+    role: (row.role as Role) ?? "Customer",
+    phone: String(row.phone ?? ""),
+    address: String(row.address ?? ""),
+  };
+}
+
+export async function loadProfile(userId: string): Promise<Profile | null> {
+  const { data, error } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
+  if (error || !data) return null;
+  return toProfile(data as Record<string, unknown>);
+}
+
+export async function getSessionProfile(): Promise<Profile | null> {
+  const { data } = await supabase.auth.getSession();
+  const user = data.session?.user;
+  if (!user) return null;
+  return loadProfile(user.id);
+}
+
+export async function signInWithPassword(email: string, password: string): Promise<{ profile: Profile | null; error: string }> {
+  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error || !data.user) return { profile: null, error: "Incorrect email or password" };
+  const profile = await loadProfile(data.user.id);
+  if (!profile) {
+    await supabase.auth.signOut();
+    return { profile: null, error: "Your account has no profile yet. Please contact the administrator." };
+  }
+  return { profile, error: "" };
+}
+
+export async function signUpCustomer(input: { name: string; email: string; phone: string; address: string; password: string }): Promise<{ profile: Profile | null; error: string }> {
+  const { data, error } = await supabase.auth.signUp({
+    email: input.email.trim(),
+    password: input.password,
+    options: { data: { full_name: input.name, phone: input.phone, address: input.address } },
+  });
+  if (error) return { profile: null, error: error.message };
+  if (!data.session || !data.user) {
+    return { profile: null, error: "Account created. Please confirm your email, then sign in." };
+  }
+  const profile = await loadProfile(data.user.id);
+  return { profile, error: profile ? "" : "Account created, but its profile could not be loaded." };
+}
+
+export async function updateMyProfile(fields: { name: string; phone: string; address: string }): Promise<string> {
+  const { data } = await supabase.auth.getUser();
+  if (!data.user) return "You are signed out. Please sign in again.";
+  const { error } = await supabase
+    .from("profiles")
+    .update({ full_name: fields.name, phone: fields.phone, address: fields.address })
+    .eq("id", data.user.id);
+  return error ? error.message : "";
+}
+
+export async function signOut(): Promise<void> {
+  await supabase.auth.signOut();
+}

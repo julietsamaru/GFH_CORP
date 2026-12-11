@@ -8,21 +8,25 @@ import { TextInput, Label } from "./design-system/inputs";
 export function LoginScreen({
   onLogin,
 }: {
-  onLogin: (email: string, password: string) => boolean;
+  onLogin: (email: string, password: string) => Promise<boolean>;
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     if (!email || !password) {
       setError("Incorrect email or password");
       return;
     }
     setError("");
-    if (!onLogin(email, password)) setError("Incorrect email or password");
+    setBusy(true);
+    const ok = await onLogin(email, password);
+    setBusy(false);
+    if (!ok) setError("Incorrect email or password");
   }
 
   return (
@@ -136,7 +140,7 @@ export function LoginScreen({
               </div>
             )}
 
-            <Button type="submit">Sign in</Button>
+            <Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
           </form>
           <div style={{ display: "flex", justifyContent: "space-between", marginTop: 16, fontFamily: font.sans, fontSize: 12 }}>
             <Link to="/forgot-password" style={{ color: color.gfa500 }}>Forgot password?</Link>

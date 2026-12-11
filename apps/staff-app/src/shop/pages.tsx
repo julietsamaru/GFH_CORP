@@ -151,26 +151,27 @@ export function ReceiptPage() {
 }
 
 export function AccountPage() {
-  const { customer, updateCustomer, logout, orders } = useStore();
+  const { customer, logout, orders, updateProfile } = useStore();
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
-  const [profile, setProfile] = useState(() => ({
-    name: customer?.name ?? "",
-    phone: customer?.phone ?? "",
-    address: customer?.address ?? "",
-  }));
+  const [form, setForm] = useState({ name: "", phone: "", address: "" });
   if (!customer) return <AuthPrompt title="Your GFH account" />;
-  function cancelEdit() {
-    setProfile({ name: customer!.name, phone: customer!.phone, address: customer!.address });
-    setEditing(false);
+  function startEdit() {
+    setForm({ name: customer?.name ?? "", phone: customer?.phone ?? "", address: customer?.address ?? "" });
+    setMessage("");
+    setEditing(true);
   }
-  function saveProfile(event: FormEvent) {
+  async function save(event: FormEvent) {
     event.preventDefault();
-    updateCustomer(profile);
+    setSaving(true);
+    const error = await updateProfile({ name: form.name.trim(), phone: form.phone.trim(), address: form.address.trim() });
+    setSaving(false);
+    if (error) return setMessage(error);
     setEditing(false);
-    setMessage("Profile updated");
+    setMessage("Profile updated.");
   }
-  return <div className="page-wrap narrow"><div className="account-card"><div className="account-avatar">{customer.name.split(" ").map((word) => word[0]).slice(0, 2).join("")}</div><div><span className="eyebrow">CUSTOMER ACCOUNT</span><h1>{customer.name}</h1><p>{customer.email}</p></div><Button kind="secondary" onClick={logout}>Sign out</Button></div><div className="account-grid"><article className="delivery-profile"><div className="profile-heading"><h2>Delivery profile</h2>{!editing && <Button kind="secondary" onClick={() => { setMessage(""); setEditing(true); }}>Edit</Button>}</div>{editing ? <form onSubmit={saveProfile}><label>Full name<input value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} /></label><label>Email address<input value={customer.email} readOnly aria-readonly="true" /></label><label>Mobile number<input required inputMode="tel" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></label><label>Delivery address<textarea required rows={3} value={profile.address} onChange={(e) => setProfile({ ...profile, address: e.target.value })} /></label><div className="profile-actions"><Button type="submit">Save</Button><Button kind="quiet" onClick={cancelEdit}>Cancel</Button></div></form> : <><p>{customer.phone}</p><p>{customer.address || "No saved address"}</p>{message && <p className="profile-message" role="status"><Icon name="check" size={16} />{message}</p>}</>}</article><article><h2>Order history</h2><strong>{orders.length}</strong><p>online orders on this account</p><Link className="account-link" to="/orders">View my orders</Link></article></div></div>;
+  return <div className="page-wrap narrow"><div className="account-card"><div className="account-avatar">{customer.name.split(" ").map((word) => word[0]).slice(0, 2).join("")}</div><div><span className="eyebrow">CUSTOMER ACCOUNT</span><h1>{customer.name}</h1><p>{customer.email}</p></div><Button kind="secondary" onClick={logout}>Sign out</Button></div><div className="account-grid"><article><h2>Delivery profile</h2>{editing ? <form onSubmit={save}><label>Full name<input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label><label>Mobile number<input required inputMode="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></label><label>Delivery address<textarea required rows={3} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="House/unit, street, barangay, city, province, postal code" /></label>{message && <p className="form-error" role="alert">{message}</p>}<Button type="submit" disabled={saving}>{saving ? "Saving…" : "Save changes"}</Button><Button kind="secondary" onClick={() => setEditing(false)}>Cancel</Button></form> : <><p>{customer.phone || "No saved phone number"}</p><p>{customer.address || "No saved address"}</p>{message && <p>{message}</p>}<Button kind="secondary" onClick={startEdit}>Edit profile</Button></>}</article><article><h2>Order history</h2><strong>{orders.length}</strong><p>online orders on this account</p><Link className="account-link" to="/orders">View my orders</Link></article></div></div>;
 }
 
 function AuthPrompt({ title }: { title: string }) {
@@ -184,18 +185,35 @@ export function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   if (customer) return <Navigate to="/account" replace />;
-  function submit(event: FormEvent) { event.preventDefault(); if (!login(email, password)) return setError("Incorrect email or password"); navigate((location.state as { from?: string } | null)?.from ?? "/account"); }
-  return <AuthShell title="Welcome back" subtitle="Sign in to your GFH Home Appliances account."><form onSubmit={submit}><label>Email address<input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label><label>Password<input required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<Button type="submit">Sign in</Button><Link to="/forgot-password">Forgot password?</Link><p>New to GFH? <Link to="/register">Create an account</Link></p></form></AuthShell>;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    const message = await login(email, password);
+    setBusy(false);
+    if (message) return setError(message);
+    navigate((location.state as { from?: string } | null)?.from ?? "/account");
+  }
+  return <AuthShell title="Welcome back" subtitle="Sign in to your GFH Home Appliances account."><form onSubmit={submit}><label>Email address<input required type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} /></label><label>Password<input required type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>{error && <p className="form-error" role="alert">{error}</p>}<Button type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button><Link to="/forgot-password">Forgot password?</Link><p>New to GFH? <Link to="/register">Create an account</Link></p></form></AuthShell>;
 }
 
 export function RegisterPage() {
   const { customer, register } = useStore();
   const navigate = useNavigate();
   const [form, setForm] = useState({ name: "", email: "", phone: "", address: "", password: "" });
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
   if (customer) return <Navigate to="/account" replace />;
-  function submit(event: FormEvent) { event.preventDefault(); register({ name: form.name, email: form.email, phone: form.phone, address: form.address }, form.password); navigate("/account"); }
-  return <AuthShell title="Create your account" subtitle="Faster checkout and saved delivery details."><form onSubmit={submit}>{[["Full name", "name"], ["Email address", "email"], ["Mobile number", "phone"], ["Delivery address", "address"], ["Password", "password"]].map(([label, key]) => <label key={key}>{label}<input required type={key === "email" ? "email" : key === "password" ? "password" : "text"} autoComplete={key} value={form[key as keyof typeof form]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}<Button type="submit">Create account</Button><p>Already registered? <Link to="/login">Sign in</Link></p></form></AuthShell>;
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    const result = await register({ name: form.name, email: form.email, phone: form.phone, address: form.address, password: form.password });
+    setBusy(false);
+    if (result) return setMessage(result);
+    navigate("/account");
+  }
+  return <AuthShell title="Create your account" subtitle="Faster checkout and saved delivery details."><form onSubmit={submit}>{[["Full name", "name"], ["Email address", "email"], ["Mobile number", "phone"], ["Delivery address", "address"], ["Password", "password"]].map(([label, key]) => <label key={key}>{label}<input required type={key === "email" ? "email" : key === "password" ? "password" : "text"} autoComplete={key} value={form[key as keyof typeof form]} onChange={(e) => setForm({ ...form, [key]: e.target.value })} /></label>)}{message && <p className="form-error" role="alert">{message}</p>}<Button type="submit" disabled={busy}>{busy ? "Creating…" : "Create account"}</Button><p>Already registered? <Link to="/login">Sign in</Link></p></form></AuthShell>;
 }
 
 export function ForgotPage() {

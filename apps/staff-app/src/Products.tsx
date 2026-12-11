@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from "recharts";
 import { color, font, radius, shadow, chartTheme, type StatusTone } from "./design-system/tokens";
 import { formatCurrency, formatNumber } from "./design-system/format";
@@ -10,6 +10,7 @@ import { IconPlus, IconEdit, IconSupplier, IconInventory } from "./design-system
 import { useToast } from "./design-system/toast";
 import { PRODUCTS, CATEGORIES, SUPPLIERS, STATUSES, ENERGY_RATINGS, type Product, type Category, type ProductStatus } from "./data/products";
 import { ProductVisual } from "./shop/ProductVisual";
+import { fetchProducts, createProduct, updateProduct, createProducts, setProductsStatus } from "./data/productsApi";
 
 // ─── Helpers ───────────────────────────────────────────────────────────
 
@@ -468,6 +469,9 @@ type SortChoice = "name" | "retailPrice" | "stockCount";
 
 export default function Products() {
   const [products, setProducts] = useState<Product[]>(PRODUCTS);
+  useEffect(() => {
+    fetchProducts().then((rows) => { if (rows) setProducts(rows); });
+  }, []);
   const [viewMode, setViewMode] = useState<"grid" | "list">("grid");
   const [search, setSearch] = useState("");
   const [filterCat, setFilterCat] = useState<Category | "">("");
@@ -513,12 +517,10 @@ export default function Products() {
     ];
   }
 
-  function handleSave(form: FormData) {
+  async function handleSave(form: FormData) {
     if (editing === "new") {
-      const newId = Math.max(0, ...products.map((p) => p.id)) + 1;
-      const skuCore = form.model.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() || String(newId);
-      const created: Product = {
-        id: newId,
+      const skuCore = form.model.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() || "NEW";
+      const draft: Omit<Product, "id"> = {
         name: form.name.trim(),
         sku: `GFA-${form.category.charAt(0)}-${skuCore}`,
         model: form.model.trim(),
@@ -544,89 +546,99 @@ export default function Products() {
         hue: color.gfa50,
         image: form.image.trim() || undefined,
       };
-      setProducts((ps) => [...ps, created]);
+      const { product, error } = await createProduct(draft);
+      if (error || !product) {
+        toast(`Could not save: ${error || "unknown error"}`);
+        return;
+      }
+      setProducts((ps) => [...ps, product]);
       toast(form.status === "Draft" ? "✓ Draft saved" : "✓ Product created");
     } else if (editing) {
       const id = editing.id;
-      setProducts((ps) =>
-        ps.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                name: form.name.trim(),
-                model: form.model.trim(),
-                category: form.category,
-                status: form.status,
-                description: form.description,
-                wattage: form.wattage,
-                voltage: form.voltage,
-                capacity: form.capacity,
-                dimensions: form.dimensions,
-                weight: form.weight,
-                energyRating: form.energyRating,
-                warrantyMonths: num(form.warrantyMonths),
-                warrantyTerms: form.warrantyTerms,
-                costPrice: num(form.costPrice),
-                retailPrice: num(form.retailPrice),
-                priceTiers: tiersFrom(form),
-                supplier: form.supplier,
-                image: form.image.trim() || undefined,
-              }
-            : p
-        )
-      );
+      const current = products.find((p) => p.id === id);
+      if (!current) return;
+      const updated: Product = {
+        ...current,
+        name: form.name.trim(),
+        model: form.model.trim(),
+        category: form.category,
+        status: form.status,
+        description: form.description,
+        wattage: form.wattage,
+        voltage: form.voltage,
+        capacity: form.capacity,
+        dimensions: form.dimensions,
+        weight: form.weight,
+        energyRating: form.energyRating,
+        warrantyMonths: num(form.warrantyMonths),
+        warrantyTerms: form.warrantyTerms,
+        costPrice: num(form.costPrice),
+        retailPrice: num(form.retailPrice),
+        priceTiers: tiersFrom(form),
+        supplier: form.supplier,
+        image: form.image.trim() || undefined,
+      };
+      const error = await updateProduct(updated);
+      if (error) {
+        toast(`Could not save: ${error}`);
+        return;
+      }
+      setProducts((ps) => ps.map((p) => (p.id === id ? updated : p)));
       toast("✓ Changes saved");
     }
     setEditing(null);
   }
 
-  function handleImport(rows: ImportRow[]) {
-    setProducts((ps) => {
-      let nextId = Math.max(0, ...ps.map((p) => p.id)) + 1;
-      const added: Product[] = rows.map((r) => {
-        const id = nextId++;
-        return {
-          id,
-          name: r.name,
-          sku: `GFA-${r.category.charAt(0)}-${r.model.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() || id}`,
-          model: r.model,
-          category: r.category,
-          status: "Draft" as const,
-          description: "",
-          wattage: "",
-          voltage: "",
-          capacity: "",
-          dimensions: "",
-          weight: "",
-          energyRating: "A",
-          warrantyMonths: 12,
-          warrantyTerms: "",
-          costPrice: r.costPrice,
-          retailPrice: r.retailPrice,
-          priceTiers: [
-            { label: "Dealer", price: 0 },
-            { label: "Distributor", price: 0 },
-            { label: "Key Account", price: 0 },
-          ],
-          supplier: SUPPLIERS[0],
-          stockCount: 0,
-          claimCount: 0,
-          returnRate: 0,
-          priceHistory: [{ date: "Sep", retail: r.retailPrice, dealer: 0 }],
-          hue: color.gfa50,
-        };
-      });
-      return [...ps, ...added];
-    });
-    toast(`✓ Imported ${rows.length} product${rows.length > 1 ? "s" : ""} as drafts`);
+  async function handleImport(rows: ImportRow[]) {
+    const drafts: Omit<Product, "id">[] = rows.map((r) => ({
+      name: r.name,
+      sku: `GFA-${r.category.charAt(0)}-${r.model.replace(/[^A-Za-z0-9]/g, "").slice(0, 6).toUpperCase() || "NEW"}`,
+      model: r.model,
+      category: r.category,
+      status: "Draft" as const,
+      description: "",
+      wattage: "",
+      voltage: "",
+      capacity: "",
+      dimensions: "",
+      weight: "",
+      energyRating: "A",
+      warrantyMonths: 12,
+      warrantyTerms: "",
+      costPrice: r.costPrice,
+      retailPrice: r.retailPrice,
+      priceTiers: [
+        { label: "Dealer", price: 0 },
+        { label: "Distributor", price: 0 },
+        { label: "Key Account", price: 0 },
+      ],
+      supplier: SUPPLIERS[0],
+      stockCount: 0,
+      claimCount: 0,
+      returnRate: 0,
+      priceHistory: [{ date: "Sep", retail: r.retailPrice, dealer: 0 }],
+      hue: color.gfa50,
+    }));
+    const { products: created, error } = await createProducts(drafts);
+    if (error) {
+      toast(`Could not import: ${error}`);
+      return;
+    }
+    setProducts((ps) => [...ps, ...created]);
+    toast(`✓ Imported ${created.length} product${created.length > 1 ? "s" : ""} as drafts`);
     setShowImport(false);
   }
 
-  function bulkSetStatus(status: ProductStatus) {
-    const count = selected.size;
+  async function bulkSetStatus(status: ProductStatus) {
+    const ids = Array.from(selected);
+    const error = await setProductsStatus(ids, status);
+    if (error) {
+      toast(`Could not update: ${error}`);
+      return;
+    }
     setProducts((ps) => ps.map((p) => (selected.has(p.id) ? { ...p, status } : p)));
     setSelected(new Set());
-    toast(`✓ ${count} product${count > 1 ? "s" : ""} set to ${status}`);
+    toast(`✓ ${ids.length} product${ids.length > 1 ? "s" : ""} set to ${status}`);
   }
 
   const listColumns: Column<Product>[] = [
