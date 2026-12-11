@@ -2,10 +2,10 @@
 // `division` subtitle text differs between apps.
 import type { ReactNode } from "react";
 import { color, font, motion, radius } from "./design-system/tokens";
-import { IconDashboard, IconInventory, IconProducts, IconSupplier, IconSales, IconReports, IconMenu } from "./design-system/icons";
+import { IconDashboard, IconInventory, IconProducts, IconSupplier, IconSales, IconReports, IconMenu, IconMoney } from "./design-system/icons";
 import { Avatar } from "./design-system/account";
 
-export type NavKey = "dashboard" | "inventory" | "products" | "procurement" | "sales" | "reports";
+export type NavKey = "dashboard" | "inventory" | "products" | "procurement" | "sales" | "pos" | "reports";
 
 export const NAV_ITEMS: { key: NavKey; label: string; icon: (size?: number) => ReactNode }[] = [
   { key: "dashboard", label: "Dashboard", icon: (s) => <IconDashboard size={s} /> },
@@ -13,6 +13,7 @@ export const NAV_ITEMS: { key: NavKey; label: string; icon: (size?: number) => R
   { key: "products", label: "Products", icon: (s) => <IconProducts size={s} /> },
   { key: "procurement", label: "Supplier & Procurement", icon: (s) => <IconSupplier size={s} /> },
   { key: "sales", label: "Sales & Customers", icon: (s) => <IconSales size={s} /> },
+  { key: "pos", label: "Point of Sale (POS)", icon: (s) => <IconMoney size={s} /> },
   { key: "reports", label: "Reports & Admin", icon: (s) => <IconReports size={s} /> },
 ];
 

@@ -92,18 +92,25 @@ const YEARLY_PRODUCTS = [
   { productId: 8, productName: "IceCraft 650L Chest Freezer", sku: "GFA-K-CF650", unitPrice: 26_000 },
 ] as const;
 
-function buildYearOrders(year: 2025 | 2026): SalesOrder[] {
+function buildYearOrders(year: 2024 | 2025 | 2026): SalesOrder[] {
   return Array.from({ length: 12 }, (_, month) => {
     const customer = CUSTOMERS[month % 6];
     const product = YEARLY_PRODUCTS[month % YEARLY_PRODUCTS.length];
-    const growth = year === 2026 ? 1.14 : 1;
+
+    // Simulated historical sales growth for academic demonstration.
+    const growth = year === 2024 ? 0.88 : year === 2026 ? 1.14 : 1;
+    const priceFactor = year === 2024 ? 0.92 : year === 2025 ? 0.96 : 1;
+
     const seasonal = 1 + Math.sin((month / 12) * Math.PI * 2) * 0.18;
     const qty = Math.round((18 + month * 2) * growth * seasonal);
-    const unitPrice = year === 2026 ? product.unitPrice : Math.round(product.unitPrice * 0.96);
+    const unitPrice = Math.round(product.unitPrice * priceFactor);
     const total = qty * unitPrice;
+
+    const orderPrefix = year === 2026 ? 27_100 : year === 2025 ? 25_100 : 24_100;
+
     return {
       id: year * 100 + month,
-      orderNumber: `ORD-${year === 2026 ? 27_100 + month : 25_100 + month}`,
+      orderNumber: `ORD-${orderPrefix + month}`,
       customerId: customer.id,
       customerName: customer.name,
       date: `${year}-${String(month + 1).padStart(2, "0")}-${String(10 + (month % 12)).padStart(2, "0")}`,
@@ -113,12 +120,16 @@ function buildYearOrders(year: 2025 | 2026): SalesOrder[] {
       installment: false,
       warrantyAddon: false,
       installation: "",
-      notes: "Monthly account replenishment.",
+      notes: "Simulated historical transaction for academic demonstration.",
     };
   });
 }
 
-export const HISTORICAL_ORDERS: SalesOrder[] = [...buildYearOrders(2026), ...buildYearOrders(2025)];
+export const HISTORICAL_ORDERS: SalesOrder[] = [
+  ...buildYearOrders(2024),
+  ...buildYearOrders(2025),
+  ...buildYearOrders(2026),
+];
 
 export const INITIAL_SERVICE: ServiceRequest[] = [
   { id: 1, reqNumber: "SR-1142", customerId: 3, customerName: "Visayas Retail Group",  product: "IceCraft 650L Chest Freezer",      sku: "GFA-K-CF650", issue: "Compressor making excessive noise after 8 months of use",      status: "Open",       date: "2026-09-05", tech: "Unassigned" },

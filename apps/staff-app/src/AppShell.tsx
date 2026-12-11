@@ -10,8 +10,10 @@ import Inventory from "./Inventory";
 import Products from "./Products";
 import Procurement from "./Procurement";
 import Sales from "./Sales";
+import POS from "./POS";
 import Reports from "./Reports";
 import { SalesStoreProvider } from "./sales-store";
+import { InventoryStoreProvider } from "./inventory-store";
 
 const SEED_NOTIFICATIONS: NotificationItem[] = [
   { id: "n1", category: "Stock", text: "FrostPoint 18000 BTU Window AC is below reorder level at Warehouse A.", time: "2026-09-27T08:40:00", read: false },
@@ -41,6 +43,7 @@ export function AppShell({ user, onLogout }: { user: { name: string; email: stri
     products: () => <Products />,
     procurement: () => <Procurement />,
     sales: () => <Sales />,
+    pos: () => <POS />,
     reports: () => <Reports user={user} />,
   };
   const [notifications, setNotifications] = useState(SEED_NOTIFICATIONS);
@@ -58,6 +61,7 @@ export function AppShell({ user, onLogout }: { user: { name: string; email: stri
   return (
     <ToastProvider>
       <SalesStoreProvider>
+        <InventoryStoreProvider>
         <div style={{ display: "flex", height: "100%", overflow: "hidden" }}>
         <Sidebar
           collapsed={sidebarCollapsed}
@@ -91,6 +95,7 @@ export function AppShell({ user, onLogout }: { user: { name: string; email: stri
           </main>
         </div>
         </div>
+        </InventoryStoreProvider>
       </SalesStoreProvider>
     </ToastProvider>
   );

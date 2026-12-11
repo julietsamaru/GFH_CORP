@@ -79,12 +79,21 @@ function buildSalesData(orders: SalesOrder[], range: Exclude<Range, "YEAR">) {
 }
 
 function buildYearData(orders: SalesOrder[]) {
-  return MONTHS.map((month, index) => ({
-    month,
-    sales: countedOrders(orders)
-      .filter((order) => order.date.startsWith(`${SALES_YEAR}-${String(index + 1).padStart(2, "0")}`))
-      .reduce((sum, order) => sum + orderRevenue(order), 0),
-  }));
+  const validOrders = countedOrders(orders);
+  return MONTHS.map((month, index) => {
+    const monthKey = `-${String(index + 1).padStart(2, "0")}`;
+    const salesForYear = (year: number) =>
+      validOrders
+        .filter((order) => order.date.startsWith(`${year}${monthKey}`))
+        .reduce((sum, order) => sum + orderRevenue(order), 0);
+
+    return {
+      month,
+      sales2024: salesForYear(2024),
+      sales2025: salesForYear(2025),
+      sales2026: salesForYear(2026),
+    };
+  });
 }
 
 const TOP_MODELS = [
@@ -225,21 +234,18 @@ function SalesLineChart({ range, orders }: { range: Exclude<Range, "YEAR">; orde
 
 function YearSalesChart({ orders }: { orders: SalesOrder[] }) {
   const data = useMemo(() => buildYearData(orders), [orders]);
-  const best = data.reduce((winner, item) => item.sales > winner.sales ? item : winner, data[0]);
-  const currentMonth = periodEnd(orders).getMonth();
   return (
-    <div style={{ height: 260 }}>
+    <div style={{ height: 280 }}>
       <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={data} margin={{ top: 4, right: 12, left: 4, bottom: 0 }} barSize={22}>
+        <BarChart data={data} margin={{ top: 4, right: 12, left: 4, bottom: 0 }} barGap={4}>
           <CartesianGrid strokeDasharray="3 3" stroke={color.gfa50} vertical={false} />
           <XAxis dataKey="month" tick={{ fontFamily: font.sans, fontSize: 11, fill: color.gfa200 }} axisLine={false} tickLine={false} />
           <YAxis tickFormatter={(value: number) => `₱${(value / 1_000_000).toFixed(1)}M`} tick={{ fontFamily: font.sans, fontSize: 11, fill: color.gfa200 }} axisLine={false} tickLine={false} width={52} />
-          <Tooltip formatter={(value) => [formatCurrency(Number(value)), "Sales"]} contentStyle={{ border: `1px solid ${color.gfa100}`, borderRadius: 8, fontFamily: font.sans, fontSize: 12 }} />
-          <Bar dataKey="sales" radius={[4, 4, 0, 0]}>
-            {data.map((item, index) => (
-              <Cell key={item.month} fill={item.month === best.month ? color.gfa800 : index === currentMonth ? color.gfa500 : color.gfa100} stroke={index === currentMonth ? color.gfa500 : "none"} strokeWidth={index === currentMonth ? 3 : 0} />
-            ))}
-          </Bar>
+          <Tooltip formatter={(value) => formatCurrency(Number(value))} contentStyle={{ border: `1px solid ${color.gfa100}`, borderRadius: 8, fontFamily: font.sans, fontSize: 12 }} />
+          <Legend wrapperStyle={{ fontFamily: font.sans, fontSize: 12 }} />
+          <Bar dataKey="sales2024" name="2024" fill={color.gfa200} radius={[3, 3, 0, 0]} />
+          <Bar dataKey="sales2025" name="2025" fill={color.gfa500} radius={[3, 3, 0, 0]} />
+          <Bar dataKey="sales2026" name="2026" fill={color.gfa800} radius={[3, 3, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -402,12 +408,17 @@ export default function Dashboard() {
         <Card padded={false}>
           <div style={{ padding: "20px 20px 0" }}>
             <CardHeader
-              title={`Total Sales — ${range === "1D" ? "Latest Day" : range === "7D" ? "Last 7 Days" : range === "30D" ? "Last 30 Days" : "Jan–Dec 2026"}`}
+              title={`Total Sales — ${range === "1D" ? "Latest Day" : range === "7D" ? "Last 7 Days" : range === "30D" ? "Last 30 Days" : "2024–2026 Sales History"}`}
               action={<span style={{ fontFamily: font.sans, fontSize: 12, color: color.gfa300 }}>{formatCurrency(stats.sales)} · {stats.orders} orders · <strong style={{ color: delta >= 0 ? color.statusGreen : color.statusRed }}>{delta >= 0 ? "+" : ""}{delta.toFixed(1)}%</strong> vs {range === "YEAR" ? "last year" : "prior period"}</span>}
             />
           </div>
           <div style={{ padding: "0 20px 20px" }}>
             {range === "YEAR" ? <YearSalesChart orders={orders} /> : <SalesLineChart range={range} orders={orders} />}
+            {range === "YEAR" && (
+              <div style={{ marginTop: 10, fontFamily: font.sans, fontSize: 11, color: color.gfa300 }}>
+                2024-2026 historical sales figures are simulated for academic demonstration and do not represent actual company transactions.
+              </div>
+            )}
           </div>
         </Card>
         <Card padded={false}>

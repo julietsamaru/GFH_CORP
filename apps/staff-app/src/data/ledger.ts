@@ -5,8 +5,8 @@ import { CUSTOMERS, type SalesOrder } from "./sales";
 
 export const DIVISION = "home-appliances" as const;
 
-export type Channel = "Dealer" | "Distributor" | "Retail Buyer" | "Direct Consumer";
-export const CHANNELS: Channel[] = ["Dealer", "Distributor", "Retail Buyer", "Direct Consumer"];
+export type Channel = "Dealer" | "Distributor" | "Retail Buyer" | "Direct Consumer" | "Walk-in POS";
+export const CHANNELS: Channel[] = ["Dealer", "Distributor", "Retail Buyer", "Direct Consumer", "Walk-in POS"];
 
 export interface LedgerRow {
   date: string; // YYYY-MM-DD
@@ -29,7 +29,7 @@ export function buildLedger(orders: SalesOrder[]): LedgerRow[] {
   for (const order of orders) {
     if (order.status === "Cancelled") continue;
     const customer = CUSTOMERS.find((item) => item.id === order.customerId);
-    const channel: Channel = order.orderNumber.startsWith("WEB-") ? "Direct Consumer" : customer?.type ?? "Direct Consumer";
+    const channel: Channel = order.orderNumber.startsWith("POS-") ? "Walk-in POS" : order.orderNumber.startsWith("WEB-") ? "Direct Consumer" : customer?.type ?? "Direct Consumer";
     for (const line of order.items) {
       const product = PRODUCTS.find((item) => item.id === line.productId);
       if (!product) continue;

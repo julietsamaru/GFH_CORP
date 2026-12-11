@@ -8,19 +8,28 @@ import { Select } from "./design-system/inputs";
 import { AdministrationTab, type AdminRole } from "./design-system/admin";
 import { IconMoney, IconInventory, IconReports, IconShieldCheck, IconTrendUp, IconTrendDown } from "./design-system/icons";
 import { PRODUCTS, CATEGORIES, type Category } from "./data/products";
+import { CUSTOMERS } from "./data/sales";
 import { buildLedger, dateKey, CHANNELS, type Channel, type LedgerRow } from "./data/ledger";
 import { ADMIN_USERS, AUDIT_SEED, NOTIFICATION_OPTIONS } from "./data/admin";
 import { useSalesStore } from "./sales-store";
 
 // ─── Period arithmetic (selector layer) ───────────────────────────────────
 
-type DateRange = "7D" | "30D" | "90D" | "YTD";
+type DateRange = "7D" | "30D" | "90D" | "YTD" | "YEAR";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const RANGE_LABEL: Record<DateRange, string> = { "7D": "Last 7 days", "30D": "Last 30 days", "90D": "Last 90 days", YTD: "Year to date" };
+const RANGE_LABEL: Record<DateRange, string> = { "7D": "Last 7 days", "30D": "Last 30 days", "90D": "Last 90 days", YTD: "Year to date", YEAR: "Full year" };
 
 const addDays = (d: Date, n: number) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 
-function boundsFor(range: DateRange, today: Date) {
+function boundsFor(range: DateRange, today: Date, selectedYear: number) {
+  if (range === "YEAR") {
+    return {
+      start: new Date(selectedYear, 0, 1),
+      end: new Date(selectedYear, 11, 31),
+      prevStart: new Date(selectedYear - 1, 0, 1),
+      prevEnd: new Date(selectedYear - 1, 11, 31),
+    };
+  }
   if (range === "YTD") {
     return {
       start: new Date(today.getFullYear(), 0, 1),
@@ -39,6 +48,14 @@ type Bucket = { label: string; from: string; to: string };
 
 function bucketsFor(range: DateRange, start: Date, end: Date): Bucket[] {
   const out: Bucket[] = [];
+  if (range === "YEAR") {
+    for (let m = 0; m < 12; m++) {
+      const monthStart = new Date(start.getFullYear(), m, 1);
+      const monthEnd = new Date(start.getFullYear(), m + 1, 0);
+      out.push({ label: MONTHS[m], from: dateKey(monthStart), to: dateKey(monthEnd) });
+    }
+    return out;
+  }
   if (range === "YTD") {
     for (let m = start.getMonth(); m <= end.getMonth(); m++) {
       const monthStart = new Date(start.getFullYear(), m, 1);
@@ -137,16 +154,65 @@ function ReportsTab() {
   const ledger = useMemo(() => buildLedger(orders), [orders]);
 
   const [range, setRange] = useState<DateRange>("30D");
+  const [selectedYear, setSelectedYear] = useState(2026);
   const [category, setCategory] = useState<Category | "">("");
   const [channel, setChannel] = useState<Channel | "">("");
   const [view, setView] = useState<ReportView>("overview");
   const [productSearch, setProductSearch] = useState("");
 
-  const b = useMemo(() => boundsFor(range, today), [range, today]);
+  const b = useMemo(() => boundsFor(range, today, selectedYear), [range, today, selectedYear]);
   const curBuckets = useMemo(() => bucketsFor(range, b.start, b.end), [range, b]);
   const prevBuckets = useMemo(() => bucketsFor(range, b.prevStart, b.prevEnd), [range, b]);
 
   const filtered = useMemo(() => ledger.filter((r) => (!category || r.category === category) && (!channel || r.channel === channel)), [ledger, category, channel]);
+  // Three-year Total Sales history (filtered by category and channel)
+  const salesHistory = useMemo(() => {
+    const years = [2024, 2025, 2026];
+
+    const monthly = MONTHS.map((month, index) => {
+      const result: Record<string, string | number> = { month };
+      for (const year of years) {
+        result[`sales${year}`] = 0;
+      }
+      for (const row of filtered) {
+        const year = Number(row.date.slice(0, 4));
+        const monthIndex = Number(row.date.slice(5, 7)) - 1;
+        if (years.includes(year) && monthIndex === index) {
+          result[`sales${year}`] = Number(result[`sales${year}`]) + row.revenue;
+        }
+      }
+      return result;
+    });
+
+    const annual = years.map((year) => {
+      const revenue = monthly.reduce(
+        (sum, row) => sum + Number(row[`sales${year}`]),
+        0
+      );
+
+      const transactions = orders.filter((order) => {
+        if (order.date.slice(0, 4) !== String(year) || order.status === "Cancelled") {
+          return false;
+        }
+
+        const customer = CUSTOMERS.find((item) => item.id === order.customerId);
+        const orderChannel = order.orderNumber.startsWith("WEB-")
+          ? "Direct Consumer"
+          : customer?.type ?? "Direct Consumer";
+
+        return order.items.some((line) => {
+          const product = PRODUCTS.find((item) => item.id === line.productId);
+          return !!product &&
+            (!category || product.category === category) &&
+            (!channel || orderChannel === channel);
+        });
+      }).length;
+
+      return { year, revenue, transactions };
+    });
+
+    return { monthly, annual };
+  }, [filtered, orders, category, channel]);
 
   const days = useMemo(() => byDay(filtered), [filtered]);
   const cur = useMemo(() => sumBuckets(days, curBuckets), [days, curBuckets]);
@@ -225,8 +291,10 @@ function ReportsTab() {
 
   const returnsDonut = catRows.map((c) => ({ name: c.name, value: Math.round(c.returns) })).filter((c) => c.value > 0);
   const returnsTotal = returnsDonut.reduce((s, c) => s + c.value, 0);
-
-  const periodText = `${formatDate(b.start)} – ${formatDate(b.end)}, compared with ${formatDate(b.prevStart)} – ${formatDate(b.prevEnd)}`;
+  const hasPriorYearData = range !== "YEAR" || selectedYear > 2024;
+  const periodText = !hasPriorYearData
+    ? `${formatDate(b.start)} - ${formatDate(b.end)}; no prior-year data available`
+    : `${formatDate(b.start)} - ${formatDate(b.end)}, compared with ${formatDate(b.prevStart)} - ${formatDate(b.prevEnd)}`;
 
   const productColumns: Column<(typeof productRows)[number]>[] = [
     { key: "name", label: "Product", sortable: true, sortValue: (r) => r.name.toLowerCase(), render: (r) => (<div><div style={{ fontFamily: font.sans, fontSize: 13.5, fontWeight: 500, color: color.gfa800 }}>{r.name}</div><div style={{ fontSize: 11, color: color.gfa300 }}>{r.sku} · {r.category}</div></div>) },
@@ -271,7 +339,8 @@ function ReportsTab() {
     <div>
       <Card style={{ marginBottom: 16, padding: "14px 16px" }}>
         <FilterBar>
-          <SegmentedControl value={range} onChange={setRange} options={(["7D", "30D", "90D", "YTD"] as const).map((r) => ({ value: r, label: r }))} />
+          <SegmentedControl value={range} onChange={setRange} options={(["7D", "30D", "90D", "YTD", "YEAR"] as const).map((r) => ({ value: r, label: r }))} />
+          {range === "YEAR" && <Select value={String(selectedYear)} onChange={(v) => setSelectedYear(Number(v))} options={[2024, 2025, 2026].map((year) => ({ value: String(year), label: String(year) }))} />}
           <Select value={category} onChange={(v) => setCategory(v as Category | "")} options={[{ value: "", label: "All Categories" }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]} />
           <Select value={channel} onChange={(v) => setChannel(v as Channel | "")} options={[{ value: "", label: "All Sales Channels" }, ...CHANNELS.map((c) => ({ value: c, label: c }))]} />
           <div style={{ marginLeft: "auto" }}>
@@ -282,6 +351,12 @@ function ReportsTab() {
           <strong style={{ color: color.gfa800 }}>{RANGE_LABEL[range]}</strong> · {periodText} · figures in ₱
         </div>
       </Card>
+
+      {range === "YEAR" && (
+        <div style={{ marginBottom: 16, padding: "10px 14px", border: `1px solid ${color.gfa100}`, borderRadius: 8, background: color.gfa50, fontFamily: font.sans, fontSize: 12, color: color.gfa500 }}>
+          Historical sales records for 2024-2026 are simulated for academic demonstration and do not represent actual company transactions.
+        </div>
+      )}
 
       <div style={{ marginBottom: 18 }}>
         <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "products", label: "Product Performance", count: productRows.length }]} active={view} onChange={setView} />
@@ -300,8 +375,8 @@ function ReportsTab() {
                   key={m.key}
                   label={m.label}
                   value={m.fmt(c)}
-                  deltaPct={change(c, p)}
-                  caption={`vs ${m.fmt(p)} prior`}
+                  deltaPct={hasPriorYearData ? change(c, p) : undefined}
+                  caption={hasPriorYearData ? `vs ${m.fmt(p)} prior` : "No prior-year data available"}
                   icon={m.icon}
                   info={m.info}
                   lowerIsBetter={m.lowerIsBetter}
@@ -310,6 +385,81 @@ function ReportsTab() {
               );
             })}
           </div>
+
+          {range === "YEAR" && (
+            <div style={{ marginBottom: 20 }}>
+              <Card padded={false}>
+                <div style={{ padding: "20px 20px 12px" }}>
+                  <CardHeader
+                    title="Total Sales Summary"
+                    subtitle="Annual revenue and completed sales transactions from 2024 to 2026"
+                  />
+                </div>
+
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, padding: "0 20px 20px" }}>
+                  {salesHistory.annual.map((item) => (
+                    <div key={item.year} style={{ padding: 16, border: `1px solid ${color.gfa100}`, borderRadius: 8, background: color.gfa50 }}>
+                      <div style={{ fontFamily: font.sans, fontSize: 13, color: color.gfa500 }}>{item.year} Total Sales</div>
+                      <div style={{ fontFamily: font.serif, fontSize: 23, fontWeight: 700, color: color.gfa800, marginTop: 6 }}>{formatCurrency(item.revenue)}</div>
+                      <div style={{ fontFamily: font.sans, fontSize: 12, color: color.gfa500, marginTop: 5 }}>{formatNumber(item.transactions)} sales transactions</div>
+                    </div>
+                  ))}
+                </div>
+
+                <div style={{ padding: "0 20px 20px" }}>
+                  <CardHeader title="Monthly Sales Breakdown" subtitle="Monthly revenue comparison in Philippine pesos (₱)" />
+                  <div style={{ overflowX: "auto", marginTop: 12 }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: font.sans, fontSize: 12, textAlign: "right" }}>
+                      <thead>
+                        <tr style={{ background: color.gfa50, color: color.gfa800 }}>
+                          <th style={{ padding: "11px 12px", textAlign: "left" }}>Month</th>
+                          <th style={{ padding: "11px 12px" }}>2024</th>
+                          <th style={{ padding: "11px 12px" }}>2025</th>
+                          <th style={{ padding: "11px 12px" }}>2026</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {salesHistory.monthly.map((row) => (
+                          <tr key={String(row.month)} style={{ borderBottom: `1px solid ${color.gfa100}`, color: color.gfa800 }}>
+                            <td style={{ padding: "10px 12px", textAlign: "left", fontWeight: 600 }}>{row.month}</td>
+                            <td style={{ padding: "10px 12px" }}>{formatCurrency(Number(row.sales2024))}</td>
+                            <td style={{ padding: "10px 12px" }}>{formatCurrency(Number(row.sales2025))}</td>
+                            <td style={{ padding: "10px 12px" }}>{formatCurrency(Number(row.sales2026))}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot>
+                        <tr style={{ background: color.gfa50, fontWeight: 700, color: color.gfa800 }}>
+                          <td style={{ padding: "12px", textAlign: "left" }}>Annual Total</td>
+                          {salesHistory.annual.map((item) => (
+                            <td key={item.year} style={{ padding: "12px" }}>{formatCurrency(item.revenue)}</td>
+                          ))}
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+
+                <div style={{ padding: "0 20px 20px" }}>
+                  <CardHeader title="Three-Year Sales Comparison" subtitle="Monthly sales revenue for 2024, 2025, and 2026" />
+                  <div style={{ height: 300, marginTop: 12 }}>
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={salesHistory.monthly} margin={{ top: 8, right: 12, left: 8, bottom: 4 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke={chartTheme.gridColor} vertical={false} />
+                        <XAxis dataKey="month" tick={chartTheme.axisTick} axisLine={false} tickLine={false} />
+                        <YAxis tickFormatter={(value: number) => formatCurrencyCompact(value)} tick={chartTheme.axisTick} axisLine={false} tickLine={false} width={65} />
+                        <Tooltip formatter={(value) => formatCurrency(Number(value ?? 0))} contentStyle={chartTheme.tooltipContentStyle} />
+                        <Legend wrapperStyle={chartTheme.legendStyle} />
+                        <Bar dataKey="sales2024" name="2024" fill={color.gfa300} radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="sales2025" name="2025" fill={color.gfa500} radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="sales2026" name="2026" fill={color.gfa800} radius={[3, 3, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </div>
+              </Card>
+            </div>
+          )}
 
           <div className="charts-row" style={{ display: "grid", gap: 16, marginBottom: 16 }}>
             <Card padded={false}>

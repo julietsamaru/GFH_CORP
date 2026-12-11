@@ -102,7 +102,7 @@ export function KPICard({
             }}
           >
             {trendUp ? <IconTrendUp /> : <IconTrendDown />}
-            {Math.abs(deltaPct)}%
+            {Math.abs(deltaPct).toFixed(1)}%
           </span>
         )}
         {caption && <span style={{ fontFamily: font.sans, fontSize: 12, color: color.gfa300 }}>{caption}</span>}
