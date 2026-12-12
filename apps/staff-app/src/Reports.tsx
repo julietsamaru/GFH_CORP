@@ -583,7 +583,9 @@ function ReportsTab() {
 type TopTab = "reports" | "admin";
 
 export default function Reports({ user }: { user?: { name: string; email: string; role: string } }) {
-  const role = (user?.role === "Manager" || user?.role === "Staff" ? user.role : "Admin") as AdminRole;
+  const role: AdminRole = user?.role === "Admin" || user?.role === "Manager" || user?.role === "Staff"
+  ? user.role
+  : "Staff";
   const isAdmin = role === "Admin";
   const [tab, setTab] = useState<TopTab>("reports");
   const current = { name: user?.name ?? "Juliet Samaru", email: user?.email ?? "julietsamaru@gmail.com", role };

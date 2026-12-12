@@ -1,103 +1,125 @@
+﻿
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 import { LoginScreen } from "./LoginScreen";
 import { AppShell } from "./AppShell";
-import { Layout } from "./shop/pages";
-import { StoreProvider } from "./shop/store";
-import { SHOP_STORAGE_PREFIX } from "../../../src/integration";
-import { getSessionProfile, signInWithPassword, signOut, isStaffRole, type Profile } from "./lib/auth";
-
-// ─── User directory (mock — stands in for a future `users` table, §7) ────
+import { signInWithPassword, signOut, getSessionProfile, type Profile } from "./lib/auth";
 
 export interface UserInfo {
   name: string;
   email: string;
   initials: string;
   role: string;
-  accountType: "staff" | "customer";
+  accountType: "staff";
   customerId?: number;
   companyType?: string;
 }
 
+const PORTAL = import.meta.env.VITE_PORTAL;
+const IS_ADMIN_PORTAL = PORTAL === "admin";
+
+function isAuthorizedForPortal(role: Profile["role"]): boolean {
+  if (IS_ADMIN_PORTAL) {
+    return role === "Admin" || role === "Manager";
+  }
+
+  return role === "Staff";
+}
+
 function initialsOf(name: string): string {
-  return name.split(" ").filter(Boolean).map((part) => part[0]).join("").slice(0, 2).toUpperCase() || "?";
+  return (
+    name
+      .split(" ")
+      .filter(Boolean)
+      .map((part) => part[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() || "?"
+  );
 }
 
 function userFromProfile(profile: Profile): UserInfo {
   const display = profile.fullName || profile.email;
+
   return {
     name: display,
     email: profile.email,
     initials: initialsOf(display),
     role: profile.role,
-    accountType: isStaffRole(profile.role) ? "staff" : "customer",
+    accountType: "staff",
   };
-}
-
-// The shop reads the signed-in customer from localStorage when it starts.
-function rememberCustomer(profile: Profile) {
-  localStorage.setItem(
-    SHOP_STORAGE_PREFIX + "customer",
-    JSON.stringify({ name: profile.fullName || profile.email, email: profile.email, phone: profile.phone, address: profile.address })
-  );
 }
 
 export default function App() {
   const [user, setUser] = useState<UserInfo | null>(null);
   const [checking, setChecking] = useState(true);
-  const location = useLocation();
   const navigate = useNavigate();
 
-  // Restore the Supabase session after a page refresh.
   useEffect(() => {
     let active = true;
-    getSessionProfile()
-      .then((profile) => {
+
+    async function restoreSession() {
+      try {
+        const profile = await getSessionProfile();
+
         if (!active) return;
+
         if (profile) {
-          if (!isStaffRole(profile.role)) rememberCustomer(profile);
-          setUser(userFromProfile(profile));
+          if (isAuthorizedForPortal(profile.role)) {
+            setUser(userFromProfile(profile));
+          } else {
+            await signOut();
+            setUser(null);
+          }
         }
-        setChecking(false);
-      })
-      .catch(() => {
+      } catch (error) {
+        console.error("Unable to restore session:", error);
+      } finally {
         if (active) setChecking(false);
-      });
+      }
+    }
+
+    restoreSession();
+
     return () => {
       active = false;
     };
   }, []);
 
-  async function handleLogin(email: string, password: string): Promise<boolean> {
+  async function handleLogin(
+    email: string,
+    password: string,
+  ): Promise<boolean> {
     const { profile } = await signInWithPassword(email, password);
+
     if (!profile) return false;
-    if (!isStaffRole(profile.role)) rememberCustomer(profile);
+
+    if (!isAuthorizedForPortal(profile.role)) {
+      await signOut();
+      return false;
+    }
+
     setUser(userFromProfile(profile));
     return true;
   }
 
-  async function handleStaffLogout() {
+  async function handleLogout() {
     await signOut();
     setUser(null);
+    navigate("/");
   }
 
   if (checking) {
-    return <div style={{ padding: 32, fontFamily: "sans-serif" }}>Loading…</div>;
+    return (
+      <div style={{ padding: 32, fontFamily: "sans-serif" }}>
+        Loading...
+      </div>
+    );
   }
 
   if (!user) {
-    if (location.pathname !== "/") {
-      return <StoreProvider onLogout={() => navigate("/")}><Layout /></StoreProvider>;
-    }
     return <LoginScreen onLogin={handleLogin} />;
   }
 
-  if (user.accountType === "customer") {
-    return <StoreProvider onLogout={() => {
-      setUser(null);
-      navigate("/");
-    }}><Layout /></StoreProvider>;
-  }
-
-  return <AppShell user={user} onLogout={handleStaffLogout} />;
+  return <AppShell user={user} onLogout={handleLogout} />;
 }

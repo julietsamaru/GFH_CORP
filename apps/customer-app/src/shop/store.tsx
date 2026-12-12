@@ -128,10 +128,17 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
 
+    async function rejectUnauthorizedSession() {
+      setCustomer(null);
+      setOrders([]);
+
+      await supabase.auth.signOut();
+    }
+
     async function loadCustomer(sessionUserId: string) {
       const { data, error } = await supabase
         .from("profiles")
-        .select("full_name, email, phone, address")
+        .select("full_name, email, phone, address, role")
         .eq("id", sessionUserId)
         .maybeSingle();
 
@@ -139,17 +146,23 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       if (error) {
         console.error("Unable to load customer profile:", error.message);
+        setCustomer(null);
+        setOrders([]);
         return;
       }
 
-      if (data) {
-        setCustomer({
-          name: data.full_name ?? "",
-          email: data.email ?? "",
-          phone: data.phone ?? "",
-          address: data.address ?? "",
-        });
+      if (!data || data.role !== "Customer") {
+        console.warn("Access denied: this account is not a Customer account.");
+        await rejectUnauthorizedSession();
+        return;
       }
+
+      setCustomer({
+        name: data.full_name ?? "",
+        email: data.email ?? "",
+        phone: data.phone ?? "",
+        address: data.address ?? "",
+      });
     }
 
     async function loadSession() {
@@ -159,6 +172,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
       if (error || !data.session) {
         setCustomer(null);
+        setOrders([]);
         return;
       }
 
@@ -263,12 +277,28 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       return "Please enter your email address and password.";
     }
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
       email: email.trim().toLowerCase(),
       password,
     });
 
-    return error?.message ?? "";
+    if (error || !data.user) {
+      return error?.message ?? "Unable to sign in. Please try again.";
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", data.user.id)
+      .maybeSingle();
+
+    if (profileError || !profile || profile.role !== "Customer") {
+      await supabase.auth.signOut();
+
+      return "Access denied. Only Customer accounts can sign in to the Customer portal.";
+    }
+
+    return "";
   }
 
   async function register(input: {
@@ -298,6 +328,18 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     if (!data.session) {
       return "Your account was created. Please check your email to confirm your account before signing in.";
+    }
+
+    const { data: profile, error: profileError } = await supabase
+      .from("profiles")
+      .select("role")
+      .eq("id", data.user.id)
+      .maybeSingle();
+
+    if (profileError || !profile || profile.role !== "Customer") {
+      await supabase.auth.signOut();
+
+      return "Your account was created, but its Customer profile could not be verified. Please contact the administrator.";
     }
 
     return "";

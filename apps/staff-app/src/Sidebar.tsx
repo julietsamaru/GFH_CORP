@@ -1,13 +1,34 @@
+
 // Unified GFH Home Appliances sidebar.
 // `division` subtitle text differs between apps.
 import type { ReactNode } from "react";
 import { color, font, motion, radius } from "./design-system/tokens";
-import { IconDashboard, IconInventory, IconProducts, IconSupplier, IconSales, IconReports, IconMenu, IconMoney } from "./design-system/icons";
+import {
+  IconDashboard,
+  IconInventory,
+  IconProducts,
+  IconSupplier,
+  IconSales,
+  IconReports,
+  IconMenu,
+  IconMoney,
+} from "./design-system/icons";
 import { Avatar } from "./design-system/account";
 
-export type NavKey = "dashboard" | "inventory" | "products" | "procurement" | "sales" | "pos" | "reports";
+export type NavKey =
+  | "dashboard"
+  | "inventory"
+  | "products"
+  | "procurement"
+  | "sales"
+  | "pos"
+  | "reports";
 
-export const NAV_ITEMS: { key: NavKey; label: string; icon: (size?: number) => ReactNode }[] = [
+export const NAV_ITEMS: {
+  key: NavKey;
+  label: string;
+  icon: (size?: number) => ReactNode;
+}[] = [
   { key: "dashboard", label: "Dashboard", icon: (s) => <IconDashboard size={s} /> },
   { key: "inventory", label: "Inventory", icon: (s) => <IconInventory size={s} /> },
   { key: "products", label: "Products", icon: (s) => <IconProducts size={s} /> },
@@ -37,6 +58,21 @@ export function Sidebar({
   userRole: string;
 }) {
   const width = collapsed ? 64 : 240;
+
+  const visibleNavItems = NAV_ITEMS.filter((item) => {
+    if (userRole === "Admin") return true;
+
+    if (userRole === "Manager") {
+      return item.key !== "reports";
+    }
+
+    if (userRole === "Staff") {
+      return item.key === "dashboard" || item.key === "pos";
+    }
+
+    return false;
+  });
+
   return (
     <div
       style={{
@@ -50,26 +86,66 @@ export function Sidebar({
       }}
     >
       {/* Wordmark */}
-      <div style={{ display: "flex", alignItems: "center", justifyContent: collapsed ? "center" : "space-between", padding: collapsed ? "20px 0" : "20px 18px 16px" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: collapsed ? "center" : "space-between",
+          padding: collapsed ? "20px 0" : "20px 18px 16px",
+        }}
+      >
         {!collapsed && (
           <div>
-            <div style={{ fontFamily: font.serif, fontWeight: 700, fontSize: 16, color: color.white, whiteSpace: "nowrap" }}>GFH Corp</div>
-            <div style={{ fontFamily: font.sans, fontSize: 11, color: color.gfa200, whiteSpace: "nowrap" }}>{division}</div>
+            <div
+              style={{
+                fontFamily: font.serif,
+                fontWeight: 700,
+                fontSize: 16,
+                color: color.white,
+                whiteSpace: "nowrap",
+              }}
+            >
+              GFH Corp
+            </div>
+            <div
+              style={{
+                fontFamily: font.sans,
+                fontSize: 11,
+                color: color.gfa200,
+                whiteSpace: "nowrap",
+              }}
+            >
+              {division}
+            </div>
           </div>
         )}
+
         <button
           onClick={onToggle}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          style={{ background: "none", border: "none", cursor: "pointer", color: color.gfa200, display: "flex", minWidth: 32, minHeight: 32, alignItems: "center", justifyContent: "center", borderRadius: radius.control, flexShrink: 0 }}
+          style={{
+            background: "none",
+            border: "none",
+            cursor: "pointer",
+            color: color.gfa200,
+            display: "flex",
+            minWidth: 32,
+            minHeight: 32,
+            alignItems: "center",
+            justifyContent: "center",
+            borderRadius: radius.control,
+            flexShrink: 0,
+          }}
         >
           <IconMenu size={18} />
         </button>
       </div>
 
-      {/* Nav */}
+      {/* Role-filtered navigation */}
       <nav style={{ flex: 1, padding: "8px 10px", overflowY: "auto" }}>
-        {NAV_ITEMS.map((item) => {
+        {visibleNavItems.map((item) => {
           const isActive = item.key === activeNav;
+
           return (
             <button
               key={item.key}
@@ -83,10 +159,14 @@ export function Sidebar({
                 padding: collapsed ? "11px 0" : "10px 12px",
                 justifyContent: collapsed ? "center" : "flex-start",
                 marginBottom: 3,
-                background: isActive ? "rgba(255,255,255,0.12)" : "transparent",
+                background: isActive
+                  ? "rgba(255,255,255,0.12)"
+                  : "transparent",
                 borderStyle: "solid",
                 borderWidth: "0 0 0 3px",
-                borderColor: isActive ? `transparent transparent transparent ${color.gfa300}` : "transparent",
+                borderColor: isActive
+                  ? `transparent transparent transparent ${color.gfa300}`
+                  : "transparent",
                 borderRadius: radius.control,
                 cursor: "pointer",
                 color: isActive ? color.white : color.gfa200,
@@ -98,7 +178,9 @@ export function Sidebar({
                 textAlign: "left",
               }}
             >
-              <span style={{ display: "flex", flexShrink: 0 }}>{item.icon(18)}</span>
+              <span style={{ display: "flex", flexShrink: 0 }}>
+                {item.icon(18)}
+              </span>
               {!collapsed && item.label}
             </button>
           );
@@ -106,12 +188,42 @@ export function Sidebar({
       </nav>
 
       {/* User mini-card */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, padding: collapsed ? "14px 0" : "14px 16px", borderTop: "1px solid rgba(255,255,255,0.12)", justifyContent: collapsed ? "center" : "flex-start" }}>
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: collapsed ? "14px 0" : "14px 16px",
+          borderTop: "1px solid rgba(255,255,255,0.12)",
+          justifyContent: collapsed ? "center" : "flex-start",
+        }}
+      >
         <Avatar initials={userInitials} size={30} />
+
         {!collapsed && (
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontFamily: font.sans, fontSize: 12.5, fontWeight: 600, color: color.white, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{userName}</div>
-            <div style={{ fontFamily: font.sans, fontSize: 11, color: color.gfa200 }}>{userRole}</div>
+            <div
+              style={{
+                fontFamily: font.sans,
+                fontSize: 12.5,
+                fontWeight: 600,
+                color: color.white,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              {userName}
+            </div>
+            <div
+              style={{
+                fontFamily: font.sans,
+                fontSize: 11,
+                color: color.gfa200,
+              }}
+            >
+              {userRole}
+            </div>
           </div>
         )}
       </div>

@@ -26,3 +26,7 @@ logs/
 CREDENTIALS.md
 
 CREDENTIALS.md
+
+# Generated portal build output
+apps/staff-app/dist-admin/
+apps/staff-app/dist-staff/

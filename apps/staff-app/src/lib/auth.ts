@@ -1,3 +1,4 @@
+
 import { supabase } from "./supabase";
 
 export type Role = "Admin" | "Manager" | "Staff" | "Customer";
@@ -11,64 +12,152 @@ export interface Profile {
   address: string;
 }
 
-export const isStaffRole = (role: string) => role === "Admin" || role === "Manager" || role === "Staff";
+export function isValidRole(role: unknown): role is Role {
+  return (
+    role === "Admin" ||
+    role === "Manager" ||
+    role === "Staff" ||
+    role === "Customer"
+  );
+}
 
-function toProfile(row: Record<string, unknown>): Profile {
+export const isAdminRole = (role: unknown): role is "Admin" =>
+  role === "Admin";
+
+export const isManagerRole = (role: unknown): role is "Manager" =>
+  role === "Manager";
+
+export const isStaffRole = (
+  role: unknown,
+): role is "Admin" | "Manager" | "Staff" =>
+  role === "Admin" || role === "Manager" || role === "Staff";
+
+function toProfile(row: Record<string, unknown>): Profile | null {
+  if (!isValidRole(row.role) || !row.id) {
+    return null;
+  }
+
   return {
     id: String(row.id),
     email: String(row.email ?? ""),
     fullName: String(row.full_name ?? ""),
-    role: (row.role as Role) ?? "Customer",
+    role: row.role,
     phone: String(row.phone ?? ""),
     address: String(row.address ?? ""),
   };
 }
 
 export async function loadProfile(userId: string): Promise<Profile | null> {
-  const { data, error } = await supabase.from("profiles").select("*").eq("id", userId).maybeSingle();
+  const { data, error } = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("id", userId)
+    .maybeSingle();
+
   if (error || !data) return null;
+
   return toProfile(data as Record<string, unknown>);
 }
 
 export async function getSessionProfile(): Promise<Profile | null> {
   const { data } = await supabase.auth.getSession();
   const user = data.session?.user;
+
   if (!user) return null;
+
   return loadProfile(user.id);
 }
 
-export async function signInWithPassword(email: string, password: string): Promise<{ profile: Profile | null; error: string }> {
-  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-  if (error || !data.user) return { profile: null, error: "Incorrect email or password" };
+export async function signInWithPassword(
+  email: string,
+  password: string,
+): Promise<{ profile: Profile | null; error: string }> {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+
+  if (error || !data.user) {
+    return { profile: null, error: "Incorrect email or password" };
+  }
+
   const profile = await loadProfile(data.user.id);
+
   if (!profile) {
     await supabase.auth.signOut();
-    return { profile: null, error: "Your account has no profile yet. Please contact the administrator." };
+
+    return {
+      profile: null,
+      error:
+        "Your account has an invalid or missing profile. Please contact the administrator.",
+    };
   }
+
   return { profile, error: "" };
 }
 
-export async function signUpCustomer(input: { name: string; email: string; phone: string; address: string; password: string }): Promise<{ profile: Profile | null; error: string }> {
+export async function signUpCustomer(input: {
+  name: string;
+  email: string;
+  phone: string;
+  address: string;
+  password: string;
+}): Promise<{ profile: Profile | null; error: string }> {
   const { data, error } = await supabase.auth.signUp({
     email: input.email.trim(),
     password: input.password,
-    options: { data: { full_name: input.name, phone: input.phone, address: input.address } },
+    options: {
+      data: {
+        full_name: input.name,
+        phone: input.phone,
+        address: input.address,
+      },
+    },
   });
+
   if (error) return { profile: null, error: error.message };
+
   if (!data.session || !data.user) {
-    return { profile: null, error: "Account created. Please confirm your email, then sign in." };
+    return {
+      profile: null,
+      error: "Account created. Please confirm your email, then sign in.",
+    };
   }
+
   const profile = await loadProfile(data.user.id);
-  return { profile, error: profile ? "" : "Account created, but its profile could not be loaded." };
+
+  if (!profile || profile.role !== "Customer") {
+    await supabase.auth.signOut();
+
+    return {
+      profile: null,
+      error: "The customer account profile could not be verified.",
+    };
+  }
+
+  return { profile, error: "" };
 }
 
-export async function updateMyProfile(fields: { name: string; phone: string; address: string }): Promise<string> {
+export async function updateMyProfile(fields: {
+  name: string;
+  phone: string;
+  address: string;
+}): Promise<string> {
   const { data } = await supabase.auth.getUser();
-  if (!data.user) return "You are signed out. Please sign in again.";
+
+  if (!data.user) {
+    return "You are signed out. Please sign in again.";
+  }
+
   const { error } = await supabase
     .from("profiles")
-    .update({ full_name: fields.name, phone: fields.phone, address: fields.address })
+    .update({
+      full_name: fields.name,
+      phone: fields.phone,
+      address: fields.address,
+    })
     .eq("id", data.user.id);
+
   return error ? error.message : "";
 }
 

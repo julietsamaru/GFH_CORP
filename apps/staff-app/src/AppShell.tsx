@@ -1,3 +1,4 @@
+
 // Home Appliances staff application shell.
 import { useRef, useState, type ReactNode } from "react";
 import { color } from "./design-system/tokens";
@@ -22,21 +23,60 @@ const SEED_NOTIFICATIONS: NotificationItem[] = [
   { id: "n4", category: "PO", text: "PO #PO-2847 approved and dispatched to supplier.", time: "2026-09-26T11:30:00", read: true },
 ];
 
-export function AppShell({ user, onLogout }: { user: { name: string; email: string; role: string; initials: string }; onLogout: () => void }) {
+const ROLE_MODULES: Record<string, NavKey[]> = {
+  Admin: [
+    "dashboard",
+    "inventory",
+    "products",
+    "procurement",
+    "sales",
+    "pos",
+    "reports",
+  ],
+  Manager: [
+    "dashboard",
+    "inventory",
+    "products",
+    "procurement",
+    "sales",
+    "pos",
+  ],
+  Staff: [
+    "dashboard",
+    "pos",
+  ],
+};
+
+export function AppShell({
+  user,
+  onLogout,
+}: {
+  user: {
+    name: string;
+    email: string;
+    role: string;
+    initials: string;
+  };
+  onLogout: () => void;
+}) {
+  const allowedModules = ROLE_MODULES[user.role] ?? [];
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [activeNav, setActiveNav] = useState<NavKey>("dashboard");
-  // Modules the user has opened stay mounted (hidden when inactive) so work in
-  // progress — created POs, orders, notes, filters — survives navigation.
-  const [visited, setVisited] = useState<Set<NavKey>>(new Set(["dashboard"]));
+  const [visited, setVisited] = useState<Set<NavKey>>(
+    new Set(["dashboard"]),
+  );
   const mainRef = useRef<HTMLElement>(null);
 
   function navigate(key: NavKey) {
+    if (!allowedModules.includes(key)) return;
+
     setActiveNav(key);
-    setVisited((v) => (v.has(key) ? v : new Set(v).add(key)));
+    setVisited((previous) =>
+      previous.has(key) ? previous : new Set(previous).add(key),
+    );
     mainRef.current?.scrollTo({ top: 0 });
   }
 
-  // Render functions (not inline component types) so React keeps each module's state.
   const MODULES: Record<NavKey, () => ReactNode> = {
     dashboard: () => <Dashboard />,
     inventory: () => <Inventory />,
@@ -46,8 +86,12 @@ export function AppShell({ user, onLogout }: { user: { name: string; email: stri
     pos: () => <POS />,
     reports: () => <Reports user={user} />,
   };
+
   const [notifications, setNotifications] = useState(SEED_NOTIFICATIONS);
-  const [profile, setProfile] = useState({ name: user.name, email: user.email });
+  const [profile, setProfile] = useState({
+    name: user.name,
+    email: user.email,
+  });
 
   const gfaUser: GfaUser = {
     name: profile.name,
@@ -62,39 +106,80 @@ export function AppShell({ user, onLogout }: { user: { name: string; email: stri
     <ToastProvider>
       <SalesStoreProvider>
         <InventoryStoreProvider>
-        <div style={{ display: "flex", height: "100%", overflow: "hidden" }}>
-        <Sidebar
-          collapsed={sidebarCollapsed}
-          onToggle={() => setSidebarCollapsed((c) => !c)}
-          activeNav={activeNav}
-          onNavChange={navigate}
-          division="Home Appliances"
-          userName={gfaUser.name}
-          userInitials={gfaUser.initials}
-          userRole={gfaUser.role}
-        />
-        <div style={{ display: "flex", flexDirection: "column", flex: 1, minWidth: 0, overflow: "hidden" }}>
-          <TopBar
-            activeNav={activeNav}
-            user={gfaUser}
-            onLogout={onLogout}
-            onSaveProfile={(patch) => setProfile(patch)}
-            notifications={notifications}
-            onMarkAllRead={() => setNotifications((prev) => prev.map((n) => ({ ...n, read: true })))}
-            onDismissNotification={(id) => setNotifications((prev) => prev.filter((n) => n.id !== id))}
-          />
-          <main ref={mainRef} style={{ flex: 1, overflowY: "auto", background: color.gfa50, padding: 24 }}>
-            {(Object.keys(MODULES) as NavKey[]).map((key) => {
-              if (!visited.has(key)) return null;
-              return (
-                <div key={key} style={{ display: key === activeNav ? "block" : "none" }}>
-                  {MODULES[key]()}
-                </div>
-              );
-            })}
-          </main>
-        </div>
-        </div>
+          <div
+            style={{
+              display: "flex",
+              height: "100%",
+              overflow: "hidden",
+            }}
+          >
+            <Sidebar
+              collapsed={sidebarCollapsed}
+              onToggle={() => setSidebarCollapsed((value) => !value)}
+              activeNav={activeNav}
+              onNavChange={navigate}
+              division="Home Appliances"
+              userName={gfaUser.name}
+              userInitials={gfaUser.initials}
+              userRole={gfaUser.role}
+            />
+
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                flex: 1,
+                minWidth: 0,
+                overflow: "hidden",
+              }}
+            >
+              <TopBar
+                activeNav={activeNav}
+                user={gfaUser}
+                onLogout={onLogout}
+                onSaveProfile={(patch) => setProfile(patch)}
+                notifications={notifications}
+                onMarkAllRead={() =>
+                  setNotifications((previous) =>
+                    previous.map((notification) => ({
+                      ...notification,
+                      read: true,
+                    })),
+                  )
+                }
+                onDismissNotification={(id) =>
+                  setNotifications((previous) =>
+                    previous.filter((notification) => notification.id !== id),
+                  )
+                }
+              />
+
+              <main
+                ref={mainRef}
+                style={{
+                  flex: 1,
+                  overflowY: "auto",
+                  background: color.gfa50,
+                  padding: 24,
+                }}
+              >
+                {allowedModules.map((key) => {
+                  if (!visited.has(key)) return null;
+
+                  return (
+                    <div
+                      key={key}
+                      style={{
+                        display: key === activeNav ? "block" : "none",
+                      }}
+                    >
+                      {MODULES[key]()}
+                    </div>
+                  );
+                })}
+              </main>
+            </div>
+          </div>
         </InventoryStoreProvider>
       </SalesStoreProvider>
     </ToastProvider>
