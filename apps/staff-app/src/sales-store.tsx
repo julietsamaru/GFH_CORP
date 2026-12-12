@@ -42,6 +42,37 @@ type DatabaseSaleItem = {
   line_total: number | string;
 };
 
+type DatabaseOnlineOrder = {
+  id: number;
+  order_number: string;
+  customer_id: string;
+  sale_id: number | null;
+  status: string;
+  payment_method: string;
+  payment_status: string;
+  shipping_address: string | null;
+  notes: string | null;
+  created_at: string;
+};
+
+type DatabaseOrderItem = {
+  id: number;
+  order_id: number;
+  product_id: number;
+  product_name: string;
+  sku: string;
+  quantity: number;
+  unit_price: number | string;
+  line_total: number | string;
+};
+
+type CustomerProfile = {
+  id: string;
+  full_name: string | null;
+  email: string | null;
+  phone: string | null;
+};
+
 const SalesStoreContext = createContext<SalesStore | null>(null);
 
 function onlineStatus(status: OnlineOrderStatus): OrderStatus {
@@ -127,6 +158,75 @@ function databaseSalesOrders(
   });
 }
 
+function databaseOnlineSalesOrders(
+  orders: DatabaseOnlineOrder[],
+  items: DatabaseOrderItem[],
+  profiles: CustomerProfile[],
+): SalesOrder[] {
+  const profileMap = new Map(profiles.map((profile) => [profile.id, profile]));
+
+  return orders.map((order) => {
+    const profile = profileMap.get(order.customer_id);
+    const orderItems = items.filter((item) => item.order_id === order.id);
+
+    let status: OrderStatus;
+
+    switch (order.status) {
+      case "Cancelled":
+        status = "Cancelled";
+        break;
+      case "Completed":
+        status = "Paid";
+        break;
+      case "Confirmed":
+        status = "Confirmed";
+        break;
+      case "Processing":
+        status = "Fulfilled";
+        break;
+      case "Ready for Pickup":
+      case "Shipped":
+        status = "Delivered";
+        break;
+      default:
+        status = "Pending";
+    }
+
+    const extraNotes = [
+      "Online customer order",
+      order.payment_method,
+      order.shipping_address,
+      order.notes,
+      profile?.email,
+      profile?.phone,
+    ].filter(Boolean);
+
+    return {
+      id: numericId(`database-order-${order.id}`),
+      orderNumber: order.order_number,
+      customerId: numericId(order.customer_id),
+      customerName: profile?.full_name || profile?.email || "Online Customer",
+      date: order.created_at.slice(0, 10),
+      items: orderItems.map((item) => ({
+        productId: Number(item.product_id),
+        productName: item.product_name,
+        sku: item.sku,
+        qty: Number(item.quantity),
+        unitPrice: Number(item.unit_price),
+      })),
+      total: orderItems.reduce(
+        (sum, item) => sum + Number(item.line_total),
+        0,
+      ),
+      status,
+      installment: false,
+      warrantyAddon: false,
+      installation: "",
+      notes: extraNotes.join(" · "),
+    };
+  });
+}
+
 function mergeOrders(...groups: SalesOrder[][]): SalesOrder[] {
   const unique = new Map<string, SalesOrder>();
 
@@ -166,8 +266,7 @@ export function SalesStoreProvider({ children }: { children: ReactNode }) {
       }
 
       const sales = (salesData ?? []) as DatabaseSale[];
-
-      let databaseOrders: SalesOrder[] = [];
+      let databaseSales: SalesOrder[] = [];
 
       if (sales.length > 0) {
         const saleIds = sales.map((sale) => sale.id);
@@ -184,9 +283,56 @@ export function SalesStoreProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        databaseOrders = databaseSalesOrders(
+        databaseSales = databaseSalesOrders(
           sales,
           (itemsData ?? []) as DatabaseSaleItem[],
+        );
+      }
+
+      const { data: ordersData, error: ordersError } = await supabase
+        .from("orders")
+        .select(
+          "id, order_number, customer_id, sale_id, status, payment_method, payment_status, shipping_address, notes, created_at",
+        )
+        .order("created_at", { ascending: false });
+
+      if (ordersError) {
+        console.error("Unable to load online orders:", ordersError.message);
+        return;
+      }
+
+      const onlineOrders = (ordersData ?? []) as DatabaseOnlineOrder[];
+      let databaseOnlineOrders: SalesOrder[] = [];
+
+      if (onlineOrders.length > 0) {
+        const orderIds = onlineOrders.map((order) => order.id);
+        const customerIds = [...new Set(onlineOrders.map((order) => order.customer_id))];
+
+        const { data: orderItemsData, error: orderItemsError } = await supabase
+          .from("order_items")
+          .select(
+            "id, order_id, product_id, product_name, sku, quantity, unit_price, line_total",
+          )
+          .in("order_id", orderIds);
+
+        if (orderItemsError) {
+          console.error("Unable to load online order items:", orderItemsError.message);
+          return;
+        }
+
+        const { data: profilesData, error: profilesError } = await supabase
+          .from("profiles")
+          .select("id, full_name, email, phone")
+          .in("id", customerIds);
+
+        if (profilesError) {
+          console.error("Unable to load customer profiles:", profilesError.message);
+        }
+
+        databaseOnlineOrders = databaseOnlineSalesOrders(
+          onlineOrders,
+          (orderItemsData ?? []) as DatabaseOrderItem[],
+          (profilesData ?? []) as CustomerProfile[],
         );
       }
 
@@ -195,13 +341,18 @@ export function SalesStoreProvider({ children }: { children: ReactNode }) {
       setOrders((current) =>
         mergeOrders(
           onlineSalesOrders(),
-          databaseOrders,
-          current.filter(
-            (order) =>
-              !order.orderNumber.startsWith("WEB-") &&
-              !order.orderNumber.startsWith("POS-"),
-          ),
+          databaseSales,
+          databaseOnlineOrders,
+          currentNonDatabaseOrders(current),
         ),
+      );
+    }
+
+    function currentNonDatabaseOrders(current: SalesOrder[]) {
+      return current.filter(
+        (order) =>
+          !order.orderNumber.startsWith("WEB-") &&
+          !order.orderNumber.startsWith("POS-"),
       );
     }
 
@@ -212,7 +363,6 @@ export function SalesStoreProvider({ children }: { children: ReactNode }) {
     };
 
     window.addEventListener("focus", sync);
-
     const timer = window.setInterval(sync, 10000);
 
     return () => {
@@ -222,14 +372,65 @@ export function SalesStoreProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  function updateOrderStatus(id: number, status: OrderStatus) {
+  async function updateOrderStatus(id: number, status: OrderStatus) {
     const order = orders.find((item) => item.id === id);
+    if (!order) return;
 
-    if (order?.orderNumber.startsWith("WEB-")) {
-      updateOnlineOrderStatus(
-        order.orderNumber,
-        customerOrderStatus(status),
-      );
+    if (order.orderNumber.startsWith("WEB-")) {
+      const { data: databaseOrder, error: lookupError } = await supabase
+        .from("orders")
+        .select("id, status, payment_method")
+        .eq("order_number", order.orderNumber)
+        .maybeSingle();
+
+      if (lookupError) {
+        throw new Error(lookupError.message);
+      }
+
+      if (databaseOrder) {
+        let result;
+
+        if (status === "Cancelled") {
+          result = await supabase.rpc("cancel_online_order", {
+            p_order_id: databaseOrder.id,
+          });
+        } else {
+          let newDatabaseStatus: string;
+
+          if (status === "Confirmed") {
+            newDatabaseStatus = "Confirmed";
+          } else if (status === "Fulfilled") {
+            newDatabaseStatus = "Processing";
+          } else if (status === "Delivered") {
+            newDatabaseStatus =
+              databaseOrder.payment_method === "Cash on Pickup"
+                ? "Ready for Pickup"
+                : "Shipped";
+          } else if (status === "Paid") {
+            newDatabaseStatus = "Completed";
+          } else {
+            throw new Error("That status change is not supported for online orders.");
+          }
+
+          result = await supabase.rpc("update_online_order_status", {
+            p_order_id: databaseOrder.id,
+            p_new_status: newDatabaseStatus,
+          });
+        }
+
+        if (result.error) {
+          throw new Error(result.error.message);
+        }
+
+        if (result.data && result.data.success === false) {
+          throw new Error(result.data.message || "The online order could not be updated.");
+        }
+      } else {
+        updateOnlineOrderStatus(
+          order.orderNumber,
+          customerOrderStatus(status),
+        );
+      }
     }
 
     setOrders((current) =>

@@ -37,7 +37,7 @@ export interface OnlineOrder {
   customerEmail: string;
   phone: string;
   address: string;
-  paymentMethod: "Cash on Delivery" | "GCash" | "Maya" | "Card" | "Bank transfer";
+paymentMethod: "Cash on Delivery" | "Cash on Pickup" | "GCash" | "Maya" | "Card" | "Bank transfer";
   lines: OnlineOrderLine[];
   total: number;
   status: OnlineOrderStatus;

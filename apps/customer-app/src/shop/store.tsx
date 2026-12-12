@@ -1,12 +1,15 @@
-﻿import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
+﻿
 import {
-  SHOP_STORAGE_PREFIX,
-  availableStock,
-  publishOnlineOrder,
-  readOnlineOrders,
-  type CatalogProduct,
-  type OnlineOrder,
-} from "../../../../src/integration";
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import type { OnlineOrder } from "../../../../src/integration";
+import { supabase } from "../lib/supabase";
+import { fetchProducts, type ShopProduct } from "./products";
 
 type Customer = {
   name: string;
@@ -16,12 +19,21 @@ type Customer = {
 };
 
 type CartLine = {
-  product: CatalogProduct;
+  product: ShopProduct;
   quantity: number;
+};
+
+type OrderDetails = {
+  address: string;
+  phone: string;
+  paymentMethod?: "Cash on Delivery" | "Cash on Pickup";
 };
 
 type Store = {
   customer: Customer | null;
+  products: ShopProduct[];
+  productsLoading: boolean;
+  productsError: string;
   cart: CartLine[];
   login: (email: string, password: string) => Promise<string>;
   register: (input: {
@@ -38,85 +50,225 @@ type Store = {
   }) => Promise<string>;
   updateCustomer: (profile: Pick<Customer, "name" | "phone" | "address">) => void;
   logout: () => void;
-  addToCart: (product: CatalogProduct, quantity?: number) => void;
+  addToCart: (product: ShopProduct, quantity?: number) => void;
   setQuantity: (id: number, quantity: number) => void;
-  placeOrder: (details: Pick<OnlineOrder, "address" | "phone">) => OnlineOrder;
+  placeOrder: (details: OrderDetails) => Promise<OnlineOrder>;
   orders: OnlineOrder[];
 };
 
-const CUSTOMER_KEY = `${SHOP_STORAGE_PREFIX}customer`;
-const CART_KEY = `${SHOP_STORAGE_PREFIX}cart`;
-const ORDERS_KEY = `${SHOP_STORAGE_PREFIX}orders`;
-const PROFILES_KEY = `${SHOP_STORAGE_PREFIX}demo-profiles`;
+const CART_KEY = "gfh_customer_cart";
 
-function read<T>(key: string, fallback: T): T {
+function readCart(): CartLine[] {
   try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) as T : fallback;
+    const saved = localStorage.getItem(CART_KEY);
+    return saved ? (JSON.parse(saved) as CartLine[]) : [];
   } catch {
-    return fallback;
+    return [];
+  }
+}
+
+function mapOrderStatus(status: string): OnlineOrder["status"] {
+  switch (status) {
+    case "Confirmed":
+      return "Confirmed";
+    case "Processing":
+      return "Packed";
+    case "Ready for Pickup":
+    case "Shipped":
+      return "Out for delivery";
+    case "Completed":
+      return "Delivered";
+    case "Cancelled":
+      return "Cancelled";
+    default:
+      return "Order placed";
   }
 }
 
 const StoreContext = createContext<Store | null>(null);
 
-export function StoreProvider({ children }: { children: ReactNode; onLogout?: () => void }) {
-  const [customer, setCustomer] = useState<Customer | null>(() =>
-    read<Customer | null>(CUSTOMER_KEY, null)
-  );
+export function StoreProvider({ children }: { children: ReactNode }) {
+  const [customer, setCustomer] = useState<Customer | null>(null);
+  const [products, setProducts] = useState<ShopProduct[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState("");
+  const [cart, setCart] = useState<CartLine[]>(readCart);
+  const [orders, setOrders] = useState<OnlineOrder[]>([]);
 
-  const [cart, setCart] = useState<CartLine[]>(() =>
-    read<CartLine[]>(CART_KEY, [])
-  );
+  useEffect(() => {
+    let active = true;
 
-  const [orders, setOrders] = useState<OnlineOrder[]>(() => {
-    const saved = read<OnlineOrder[]>(ORDERS_KEY, []);
-    const bridged = readOnlineOrders();
+    async function loadProducts() {
+      try {
+        setProductsLoading(true);
+        const result = await fetchProducts();
 
-    return saved.map((order) => {
-      const current = bridged.find(
-        (candidate) => candidate.orderNumber === order.orderNumber
-      );
-      return current ? { ...order, status: current.status } : order;
-    });
-  });
-
-  function saveCart(next: CartLine[]) {
-    setCart(next);
-    localStorage.setItem(CART_KEY, JSON.stringify(next));
-  }
-
-  function saveCustomer(next: Customer | null) {
-    setCustomer(next);
-
-    if (next) {
-      localStorage.setItem(CUSTOMER_KEY, JSON.stringify(next));
-    } else {
-      localStorage.removeItem(CUSTOMER_KEY);
+        if (active) {
+          setProducts(result);
+          setProductsError("");
+        }
+      } catch (error) {
+        if (active) {
+          setProductsError(
+            error instanceof Error ? error.message : "Unable to load products."
+          );
+        }
+      } finally {
+        if (active) setProductsLoading(false);
+      }
     }
-  }
+
+    void loadProducts();
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadCustomer(sessionUserId: string) {
+      const { data, error } = await supabase
+        .from("profiles")
+        .select("full_name, email, phone, address")
+        .eq("id", sessionUserId)
+        .maybeSingle();
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Unable to load customer profile:", error.message);
+        return;
+      }
+
+      if (data) {
+        setCustomer({
+          name: data.full_name ?? "",
+          email: data.email ?? "",
+          phone: data.phone ?? "",
+          address: data.address ?? "",
+        });
+      }
+    }
+
+    async function loadSession() {
+      const { data, error } = await supabase.auth.getSession();
+
+      if (!active) return;
+
+      if (error || !data.session) {
+        setCustomer(null);
+        return;
+      }
+
+      await loadCustomer(data.session.user.id);
+    }
+
+    void loadSession();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session) {
+        setCustomer(null);
+        setOrders([]);
+        return;
+      }
+
+      void loadCustomer(session.user.id);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(CART_KEY, JSON.stringify(cart));
+  }, [cart]);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadOrders() {
+      if (!customer) {
+        setOrders([]);
+        return;
+      }
+
+      const { data, error } = await supabase
+        .from("orders")
+        .select(`
+          id,
+          order_number,
+          status,
+          payment_method,
+          shipping_address,
+          created_at,
+          order_items (
+            product_id,
+            sku,
+            product_name,
+            quantity,
+            unit_price
+          )
+        `)
+        .order("created_at", { ascending: false });
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Unable to load customer orders:", error.message);
+        return;
+      }
+
+      const mapped: OnlineOrder[] = (data ?? []).map((order) => ({
+        id: String(order.id),
+        orderNumber: order.order_number,
+        customerName: customer.name,
+        customerEmail: customer.email,
+        phone: customer.phone,
+        address: order.shipping_address ?? "",
+        paymentMethod: order.payment_method ?? "Cash on Delivery",
+        lines: (order.order_items ?? []).map((item) => ({
+          productId: Number(item.product_id),
+          sku: item.sku ?? "",
+          name: item.product_name ?? "",
+          quantity: Number(item.quantity),
+          unitPrice: Number(item.unit_price),
+        })),
+        total: (order.order_items ?? []).reduce(
+          (sum, item) =>
+            sum + Number(item.unit_price) * Number(item.quantity),
+          0
+        ),
+        status: mapOrderStatus(order.status),
+        createdAt: order.created_at,
+      }));
+
+      setOrders(mapped);
+    }
+
+    void loadOrders();
+
+    return () => {
+      active = false;
+    };
+  }, [customer]);
 
   async function login(email: string, password: string): Promise<string> {
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!normalizedEmail || !password.trim()) {
+    if (!email.trim() || !password.trim()) {
       return "Please enter your email address and password.";
     }
 
-    const profiles = read<Customer[]>(PROFILES_KEY, []);
-    const existing = profiles.find(
-      (profile) => profile.email.toLowerCase() === normalizedEmail
-    );
+    const { error } = await supabase.auth.signInWithPassword({
+      email: email.trim().toLowerCase(),
+      password,
+    });
 
-    const nextCustomer: Customer = existing ?? {
-      name: normalizedEmail.split("@")[0],
-      email: normalizedEmail,
-      phone: "",
-      address: "",
-    };
-
-    saveCustomer(nextCustomer);
-    return "";
+    return error?.message ?? "";
   }
 
   async function register(input: {
@@ -126,28 +278,27 @@ export function StoreProvider({ children }: { children: ReactNode; onLogout?: ()
     address: string;
     password: string;
   }): Promise<string> {
-    const normalizedEmail = input.email.trim().toLowerCase();
-
-    if (!input.name.trim() || !normalizedEmail || !input.password.trim()) {
+    if (!input.name.trim() || !input.email.trim() || !input.password.trim()) {
       return "Please complete the required fields.";
     }
 
-    const profiles = read<Customer[]>(PROFILES_KEY, []);
+    const { data, error } = await supabase.auth.signUp({
+      email: input.email.trim().toLowerCase(),
+      password: input.password,
+      options: {
+        data: {
+          full_name: input.name.trim(),
+          phone: input.phone.trim(),
+          address: input.address.trim(),
+        },
+      },
+    });
 
-    if (profiles.some((profile) => profile.email.toLowerCase() === normalizedEmail)) {
-      return "An account with this email already exists. Please sign in.";
+    if (error) return error.message;
+
+    if (!data.session) {
+      return "Your account was created. Please check your email to confirm your account before signing in.";
     }
-
-    const nextCustomer: Customer = {
-      name: input.name.trim(),
-      email: normalizedEmail,
-      phone: input.phone.trim(),
-      address: input.address.trim(),
-    };
-
-    const nextProfiles = [...profiles, nextCustomer];
-    localStorage.setItem(PROFILES_KEY, JSON.stringify(nextProfiles));
-    saveCustomer(nextCustomer);
 
     return "";
   }
@@ -157,25 +308,32 @@ export function StoreProvider({ children }: { children: ReactNode; onLogout?: ()
     phone: string;
     address: string;
   }): Promise<string> {
-    if (!customer) return "Please sign in first.";
+    const { data: userData } = await supabase.auth.getUser();
 
-    const nextCustomer: Customer = {
-      ...customer,
-      name: fields.name.trim(),
-      phone: fields.phone.trim(),
-      address: fields.address.trim(),
-    };
+    if (!userData.user) return "Please sign in first.";
 
-    saveCustomer(nextCustomer);
+    const { error } = await supabase
+      .from("profiles")
+      .update({
+        full_name: fields.name.trim(),
+        phone: fields.phone.trim(),
+        address: fields.address.trim(),
+      })
+      .eq("id", userData.user.id);
 
-    const profiles = read<Customer[]>(PROFILES_KEY, []);
-    const nextProfiles = profiles.map((profile) =>
-      profile.email.toLowerCase() === customer.email.toLowerCase()
-        ? nextCustomer
-        : profile
+    if (error) return error.message;
+
+    setCustomer((current) =>
+      current
+        ? {
+            ...current,
+            name: fields.name.trim(),
+            phone: fields.phone.trim(),
+            address: fields.address.trim(),
+          }
+        : current
     );
 
-    localStorage.setItem(PROFILES_KEY, JSON.stringify(nextProfiles));
     return "";
   }
 
@@ -183,60 +341,103 @@ export function StoreProvider({ children }: { children: ReactNode; onLogout?: ()
     void updateProfile(profile);
   }
 
-  function logout() {
-    saveCustomer(null);
+  async function logout() {
+    await supabase.auth.signOut();
+    setCustomer(null);
+    setOrders([]);
   }
 
-  function addToCart(product: CatalogProduct, quantity = 1) {
-    const stock = availableStock(product.id);
-    if (stock <= 0) return;
+  function addToCart(product: ShopProduct, quantity = 1) {
+    if (product.stock <= 0) return;
 
-    const existing = cart.find((line) => line.product.id === product.id);
-    const nextQuantity = Math.min(
-      stock,
-      (existing?.quantity ?? 0) + quantity
-    );
+    setCart((current) => {
+      const existing = current.find(
+        (line) => line.product.id === product.id
+      );
 
-    saveCart(
-      existing
-        ? cart.map((line) =>
+      const nextQuantity = Math.min(
+        product.stock,
+        (existing?.quantity ?? 0) + quantity
+      );
+
+      return existing
+        ? current.map((line) =>
             line.product.id === product.id
-              ? { ...line, quantity: nextQuantity }
+              ? { ...line, product, quantity: nextQuantity }
               : line
           )
-        : [...cart, { product, quantity: nextQuantity }]
-    );
+        : [...current, { product, quantity: Math.min(product.stock, quantity) }];
+    });
   }
 
   function setQuantity(id: number, quantity: number) {
     if (quantity <= 0) {
-      saveCart(cart.filter((line) => line.product.id !== id));
+      setCart((current) =>
+        current.filter((line) => line.product.id !== id)
+      );
       return;
     }
 
-    saveCart(
-      cart.map((line) =>
+    const product = products.find((item) => item.id === id);
+    if (!product) return;
+
+    setCart((current) =>
+      current.map((line) =>
         line.product.id === id
-          ? { ...line, quantity: Math.min(availableStock(id), quantity) }
+          ? {
+              ...line,
+              product,
+              quantity: Math.min(product.stock, quantity),
+            }
           : line
       )
     );
   }
 
-  function placeOrder(details: Pick<OnlineOrder, "address" | "phone">) {
+  async function placeOrder(details: OrderDetails): Promise<OnlineOrder> {
     if (!customer || cart.length === 0) {
       throw new Error("Customer and cart are required.");
     }
 
-    const now = new Date();
+    const profileMessage = await updateProfile({
+      name: customer.name,
+      phone: details.phone,
+      address: customer.address,
+    });
+
+    if (profileMessage) throw new Error(profileMessage);
+
+    const { data, error } = await supabase.rpc("place_online_order", {
+      p_items: cart.map(({ product, quantity }) => ({
+        product_id: product.id,
+        quantity: quantity,
+      })),
+      p_payment_method: details.paymentMethod ?? "Cash on Delivery",
+      p_shipping_address: details.address.trim(),
+    });
+
+    if (error) throw new Error(error.message);
+
+    const result = data as {
+      success?: boolean;
+      order_id?: number;
+      order_number?: string;
+      total?: number;
+      message?: string;
+    };
+
+    if (!result?.success || !result.order_id || !result.order_number) {
+      throw new Error(result?.message ?? "The order could not be placed.");
+    }
 
     const order: OnlineOrder = {
-      id: crypto.randomUUID(),
-      orderNumber: `WEB-${String(now.getTime()).slice(-8)}`,
+      id: String(result.order_id),
+      orderNumber: result.order_number,
       customerName: customer.name,
       customerEmail: customer.email,
-      ...details,
-      paymentMethod: "Cash on Delivery",
+      phone: details.phone,
+      address: details.address,
+      paymentMethod: details.paymentMethod ?? "Cash on Delivery",
       lines: cart.map(({ product, quantity }) => ({
         productId: product.id,
         sku: product.sku,
@@ -244,27 +445,37 @@ export function StoreProvider({ children }: { children: ReactNode; onLogout?: ()
         quantity,
         unitPrice: product.price,
       })),
-      total: cart.reduce(
-        (sum, line) => sum + line.product.price * line.quantity,
-        0
-      ),
+      total: Number(result.total ?? 0),
       status: "Order placed",
-      createdAt: now.toISOString(),
+      createdAt: new Date().toISOString(),
     };
 
-    publishOnlineOrder(order);
+    setOrders((current) => [order, ...current]);
+    setCart([]);
 
-    const nextOrders = [order, ...orders];
-    setOrders(nextOrders);
-    localStorage.setItem(ORDERS_KEY, JSON.stringify(nextOrders));
+    // The order is already saved. A product refresh failure must not
+    // make checkout appear unsuccessful or encourage a duplicate order.
+    try {
+      const refreshedProducts = await fetchProducts();
+      setProducts(refreshedProducts);
+      setProductsError("");
+    } catch (error) {
+      setProductsError(
+        error instanceof Error
+          ? error.message
+          : "Unable to refresh products."
+      );
+    }
 
-    saveCart([]);
     return order;
   }
 
   const value = useMemo<Store>(
     () => ({
       customer,
+      products,
+      productsLoading,
+      productsError,
       cart,
       login,
       register,
@@ -274,13 +485,9 @@ export function StoreProvider({ children }: { children: ReactNode; onLogout?: ()
       addToCart,
       setQuantity,
       placeOrder,
-      orders: orders.filter(
-        (order) =>
-          !customer ||
-          order.customerEmail.toLowerCase() === customer.email.toLowerCase()
-      ),
+      orders,
     }),
-    [customer, cart, orders]
+    [customer, products, productsLoading, productsError, cart, orders]
   );
 
   return (

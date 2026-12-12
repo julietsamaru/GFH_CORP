@@ -622,9 +622,13 @@ export default function Sales() {
     toast(`✓ ${o.orderNumber} created`);
   }
 
-  function advanceOrder(id: number, status: OrderStatus) {
-    updateOrderStatus(id, status);
-    toast(`✓ Marked as ${status}`);
+  async function advanceOrder(id: number, status: OrderStatus) {
+    try {
+      await updateOrderStatus(id, status);
+      toast(`✓ Marked as ${status}`);
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Unable to update order");
+    }
   }
 
   function addNote(id: number, text: string) {
