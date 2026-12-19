@@ -3,7 +3,13 @@ import { useEffect, useState } from "react";
 import { useNavigate } from "react-router";
 import { LoginScreen } from "./LoginScreen";
 import { AppShell } from "./AppShell";
-import { signInWithPassword, signOut, getSessionProfile, type Profile } from "./lib/auth";
+import {
+  signInWithPassword,
+  signOut,
+  getSessionProfile,
+  type Profile,
+} from "./lib/auth";
+import { supabase } from "./lib/supabase";
 
 export interface UserInfo {
   name: string;
@@ -54,6 +60,42 @@ export default function App() {
   const [user, setUser] = useState<UserInfo | null>(null);
   const [checking, setChecking] = useState(true);
   const navigate = useNavigate();
+
+  // Test the historical Supabase reporting function.
+  useEffect(() => {
+    if (
+      !IS_ADMIN_PORTAL ||
+      !user ||
+      (user.role !== "Admin" && user.role !== "Manager")
+    ) {
+      return;
+    }
+
+    let active = true;
+
+    async function testHistoricalReport() {
+      console.log("Testing historical Supabase report...");
+
+      const { data, error } = await supabase.rpc(
+        "get_admin_historical_report",
+      );
+
+      if (!active) return;
+
+      if (error) {
+        console.error("Historical report test failed:", error);
+        return;
+      }
+
+      console.log("Historical report test successful:", data);
+    }
+
+    testHistoricalReport();
+
+    return () => {
+      active = false;
+    };
+  }, [user]);
 
   useEffect(() => {
     let active = true;
@@ -118,7 +160,12 @@ export default function App() {
   }
 
   if (!user) {
-    return <LoginScreen onLogin={handleLogin} />;
+    return (
+      <LoginScreen
+        onLogin={handleLogin}
+        portal={IS_ADMIN_PORTAL ? "admin" : "staff"}
+      />
+    );
   }
 
   return <AppShell user={user} onLogout={handleLogout} />;

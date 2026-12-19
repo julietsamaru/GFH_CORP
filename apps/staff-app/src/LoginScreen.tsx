@@ -5,16 +5,68 @@ import { IconDashboard, IconEye, IconEyeOff } from "./design-system/icons";
 import { Button } from "./design-system/primitives";
 import { TextInput, Label } from "./design-system/inputs";
 
+type Portal = "admin" | "staff";
+
 export function LoginScreen({
   onLogin,
+  portal,
 }: {
   onLogin: (email: string, password: string) => Promise<boolean>;
+  portal: Portal;
 }) {
+  const isAdmin = portal === "admin";
+
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const theme = isAdmin
+    ? {
+        background: "#F1F4F8",
+        panel: "#101E35",
+        panelAccent: "#253B5C",
+        accent: "#C5D2E4",
+        button: "#172B49",
+        heading: "#14243D",
+        muted: "#65758C",
+        label: "ADMINISTRATION PORTAL",
+        title: "Management starts with a clear view.",
+        description:
+          "A secure workspace for GFH Corp administrators and managers to oversee the Home Appliances business.",
+        welcome: "Administrator sign in",
+        subtitle: "Access the management and administration workspace.",
+        badge: "MANAGEMENT ACCESS",
+        footer: "GFH CORP  â€¢  ADMINISTRATION",
+        features: [
+          "Business performance oversight",
+          "Inventory and procurement control",
+          "Sales reports and management insights",
+        ],
+      }
+    : {
+        background: "#EAF3FC",
+        panel: "#1765A5",
+        panelAccent: "#3185C4",
+        accent: "#D8ECFF",
+        button: "#1765A5",
+        heading: "#164B78",
+        muted: "#607F9D",
+        label: "STAFF OPERATIONS PORTAL",
+        title: "Your workday, all in one place.",
+        description:
+          "A dedicated workspace for GFH Home Appliances staff to handle daily store operations and customer transactions.",
+        welcome: "Welcome to your workspace",
+        subtitle: "Sign in with your authorized staff account to continue.",
+        badge: "STAFF ACCESS",
+        footer: "GFH CORP  â€¢  STAFF OPERATIONS",
+        features: [
+          "Process walk-in customer sales",
+          "Check product and stock information",
+          "Manage assigned daily activities",
+        ],
+      };
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -31,7 +83,9 @@ export function LoginScreen({
       const ok = await onLogin(email, password);
 
       if (!ok) {
-        setError("Incorrect email or password, or your account is not authorized for this portal.");
+        setError(
+          "Incorrect email or password, or your account is not authorized for this portal.",
+        );
       }
     } catch {
       setError("Unable to sign in. Please try again.");
@@ -41,186 +95,237 @@ export function LoginScreen({
   }
 
   return (
-    <div style={{ height: "100%", display: "flex", background: color.gfa50 }}>
-      <div
+    <div
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        background: theme.background,
+        fontFamily: font.sans,
+      }}
+    >
+      {/* Branding panel */}
+      <aside
         style={{
-          width: 480,
+          width: "48%",
+          minHeight: "100vh",
           flexShrink: 0,
-          background: color.gfa800,
           position: "relative",
           overflow: "hidden",
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          padding: 40,
+          padding: "clamp(28px, 5vw, 64px)",
+          boxSizing: "border-box",
+          background: theme.panel,
+          color: "#FFFFFF",
         }}
       >
         <div
           aria-hidden="true"
-          style={{ position: "absolute", inset: 0, overflow: "hidden" }}
-        >
-          {Array.from({ length: 24 }).map((_, i) => (
-            <div
-              key={i}
-              style={{
-                position: "absolute",
-                width: 80,
-                height: 80,
-                borderRadius: 12,
-                left: `${(i % 4) * 120 - 20}px`,
-                top: `${Math.floor(i / 4) * 110 - 10}px`,
-                background:
-                  i % 5 === 0
-                    ? "rgba(107,174,214,0.18)"
-                    : i % 3 === 0
-                      ? "rgba(158,202,225,0.10)"
-                      : "rgba(255,255,255,0.04)",
-                border: "1px solid rgba(255,255,255,0.06)",
-              }}
-            />
-          ))}
-        </div>
+          style={{
+            position: "absolute",
+            width: 420,
+            height: 420,
+            borderRadius: "50%",
+            border: "1px solid rgba(255,255,255,0.12)",
+            right: -190,
+            top: "15%",
+            boxShadow:
+              "0 0 0 45px rgba(255,255,255,0.025), 0 0 0 95px rgba(255,255,255,0.02)",
+          }}
+        />
 
         <div style={{ position: "relative", zIndex: 1 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 44 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             <div
               style={{
-                width: 40,
-                height: 40,
-                borderRadius: 12,
-                background: "rgba(255,255,255,0.12)",
+                width: 48,
+                height: 48,
+                borderRadius: 13,
+                background: "rgba(255,255,255,0.13)",
                 display: "flex",
                 alignItems: "center",
                 justifyContent: "center",
-                color: color.gfa200,
+                color: theme.accent,
               }}
             >
-              <IconDashboard size={20} />
+              <IconDashboard size={24} />
             </div>
-
             <div>
-              <div style={{ fontFamily: font.serif, fontWeight: 700, fontSize: 20, color: color.white }}>
+              <div
+                style={{
+                  fontFamily: font.serif,
+                  fontSize: 23,
+                  fontWeight: 700,
+                }}
+              >
                 GFH Corp
               </div>
               <div
                 style={{
-                  fontFamily: font.sans,
                   fontSize: 10,
-                  color: color.gfa200,
-                  letterSpacing: "0.1em",
-                  textTransform: "uppercase",
+                  letterSpacing: "0.15em",
+                  color: theme.accent,
+                  marginTop: 3,
                 }}
               >
-                Home Appliances Division
+                HOME APPLIANCES
               </div>
             </div>
           </div>
 
-          <h1
-            style={{
-              fontFamily: font.serif,
-              fontWeight: 600,
-              fontSize: 32,
-              color: color.white,
-              lineHeight: 1.2,
-              letterSpacing: "-0.02em",
-              maxWidth: 340,
-              margin: 0,
-            }}
-          >
-            Home Appliances
-            <br />
-            Management System
-          </h1>
+          <div style={{ marginTop: "clamp(70px, 13vh, 145px)" }}>
+            <div
+              style={{
+                display: "inline-block",
+                padding: "8px 12px",
+                border: "1px solid rgba(255,255,255,0.24)",
+                borderRadius: 6,
+                color: theme.accent,
+                fontSize: 10,
+                fontWeight: 700,
+                letterSpacing: "0.13em",
+              }}
+            >
+              {theme.label}
+            </div>
 
-          <p
-            style={{
-              fontFamily: font.sans,
-              fontSize: 14.5,
-              color: color.gfa200,
-              marginTop: 14,
-              lineHeight: 1.6,
-              maxWidth: 320,
-            }}
-          >
-            Secure access for authorized GFH Home Appliances personnel.
-          </p>
-        </div>
+            <h1
+              style={{
+                fontFamily: font.serif,
+                color: "#FFFFFF",
+                fontSize: "clamp(32px, 4vw, 49px)",
+                lineHeight: 1.13,
+                letterSpacing: "-0.035em",
+                fontWeight: 600,
+                maxWidth: 480,
+                margin: "25px 0 16px",
+              }}
+            >
+              {theme.title}
+            </h1>
 
-        <div style={{ position: "relative", zIndex: 1 }}>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
-              gap: 16,
-              marginBottom: 20,
-            }}
-          >
-            {[
-              { value: "4,820+", label: "SKUs Managed" },
-              { value: "312", label: "Active Dealers" },
-              { value: "98.4%", label: "Fulfilment Rate" },
-            ].map((s) => (
-              <div key={s.label}>
-                <div style={{ fontFamily: font.serif, fontWeight: 600, fontSize: 22, color: color.white }}>
-                  {s.value}
+            <p
+              style={{
+                maxWidth: 430,
+                color: theme.accent,
+                opacity: 0.9,
+                fontSize: 14,
+                lineHeight: 1.8,
+                margin: 0,
+              }}
+            >
+              {theme.description}
+            </p>
+
+            <div
+              style={{
+                marginTop: 38,
+                display: "grid",
+                gap: 17,
+              }}
+            >
+              {theme.features.map((feature, index) => (
+                <div
+                  key={feature}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 13,
+                    fontSize: 13,
+                    color: "#FFFFFF",
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 25,
+                      height: 25,
+                      borderRadius: "50%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      background: "rgba(255,255,255,0.13)",
+                      color: theme.accent,
+                      fontSize: 12,
+                    }}
+                  >
+                    {String(index + 1).padStart(2, "0")}
+                  </span>
+                  {feature}
                 </div>
-                <div style={{ fontFamily: font.sans, fontSize: 11, color: color.gfa200, marginTop: 2 }}>
-                  {s.label}
-                </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-
-          <p
-            style={{
-              fontFamily: font.sans,
-              fontSize: 11,
-              color: "rgba(158,202,225,0.5)",
-              margin: 0,
-            }}
-          >
-            GFH Home Appliances · Back-office Suite v3.2 · © 2026 GFH Corp
-          </p>
         </div>
-      </div>
 
-      <div
+        <div
+          style={{
+            position: "relative",
+            zIndex: 1,
+            color: theme.accent,
+            fontSize: 10,
+            letterSpacing: "0.09em",
+          }}
+        >
+          {theme.footer}  â€¢  Â© 2026
+        </div>
+      </aside>
+
+      {/* Sign-in panel */}
+      <main
         style={{
           flex: 1,
+          minWidth: 0,
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          padding: 32,
+          padding: "clamp(24px, 5vw, 64px)",
+          boxSizing: "border-box",
         }}
       >
-        <div style={{ width: "100%", maxWidth: 380 }}>
+        <div style={{ width: "100%", maxWidth: 410 }}>
+          <div
+            style={{
+              display: "inline-block",
+              padding: "7px 11px",
+              borderRadius: 5,
+              background: isAdmin ? "#E0E7F0" : "#D6EAFB",
+              color: theme.heading,
+              fontSize: 10,
+              fontWeight: 700,
+              letterSpacing: "0.1em",
+              marginBottom: 22,
+            }}
+          >
+            {theme.badge}
+          </div>
+
           <h2
             style={{
               fontFamily: font.serif,
-              fontWeight: 600,
-              fontSize: 27,
-              color: color.gfa800,
-              letterSpacing: "-0.02em",
-              margin: "0 0 6px",
+              fontWeight: 700,
+              fontSize: 31,
+              color: theme.heading,
+              letterSpacing: "-0.03em",
+              margin: "0 0 9px",
             }}
           >
-            Welcome back
+            {theme.welcome}
           </h2>
 
           <p
             style={{
-              fontFamily: font.sans,
               fontSize: 13.5,
-              color: color.gfa300,
-              margin: "0 0 28px",
+              color: theme.muted,
+              lineHeight: 1.7,
+              margin: "0 0 34px",
             }}
           >
-            Sign in using your authorized staff or management account.
+            {theme.subtitle}
           </p>
 
           <form onSubmit={handleSubmit} noValidate>
-            <div style={{ marginBottom: 16 }}>
+            <div style={{ marginBottom: 19 }}>
               <Label htmlFor="login-email">Email address</Label>
               <TextInput
                 id="login-email"
@@ -231,20 +336,20 @@ export function LoginScreen({
               />
             </div>
 
-            <div style={{ marginBottom: 8 }}>
+            <div style={{ marginBottom: 10 }}>
               <Label htmlFor="login-password">Password</Label>
-
               <div style={{ position: "relative" }}>
                 <input
                   id="login-password"
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Enter your password"
                   autoComplete="current-password"
                   style={{
                     width: "100%",
-                    padding: "9px 44px 9px 12px",
+                    boxSizing: "border-box",
+                    padding: "11px 44px 11px 12px",
                     fontFamily: font.sans,
                     fontSize: 13,
                     border: `1.5px solid ${color.gfa100}`,
@@ -253,7 +358,6 @@ export function LoginScreen({
                     color: color.ink,
                   }}
                 />
-
                 <button
                   type="button"
                   onClick={() => setShowPassword((v) => !v)}
@@ -266,7 +370,7 @@ export function LoginScreen({
                     background: "none",
                     border: "none",
                     cursor: "pointer",
-                    color: color.gfa300,
+                    color: theme.muted,
                     display: "flex",
                   }}
                 >
@@ -277,13 +381,13 @@ export function LoginScreen({
 
             {error && (
               <div
+                role="alert"
                 style={{
                   marginBottom: 16,
                   padding: "11px 14px",
                   borderRadius: radius.control,
                   background: "#FEF2F2",
                   border: "1px solid #FECACA",
-                  fontFamily: font.sans,
                   fontSize: 12.5,
                   color: color.statusRed,
                 }}
@@ -292,26 +396,41 @@ export function LoginScreen({
               </div>
             )}
 
-            <Button type="submit" disabled={busy}>
-              {busy ? "Signing in..." : "Sign in"}
-            </Button>
+            <div style={{ marginTop: 25 }}>
+              <Button type="submit" disabled={busy}>
+                {busy ? "Signing in..." : `Sign in to ${isAdmin ? "Admin" : "Staff"} Portal`}
+              </Button>
+            </div>
           </form>
 
           <div
             style={{
               display: "flex",
               justifyContent: "flex-end",
-              marginTop: 16,
-              fontFamily: font.sans,
+              marginTop: 17,
               fontSize: 12,
             }}
           >
-            <a href="/forgot-password" style={{ color: color.gfa500 }}>
+            <a href="/forgot-password" style={{ color: theme.button }}>
               Forgot password?
             </a>
           </div>
+
+          <div
+            style={{
+              borderTop: `1px solid ${isAdmin ? "#D9E0E9" : "#D2E2F0"}`,
+              marginTop: 38,
+              paddingTop: 18,
+              color: theme.muted,
+              fontSize: 11,
+              lineHeight: 1.6,
+            }}
+          >
+            Authorized {isAdmin ? "administrators and managers" : "staff members"} only.
+            Your portal access is determined by your GFH Corp account role.
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

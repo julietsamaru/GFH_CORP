@@ -1,18 +1,18 @@
-﻿import { useMemo, useRef, useState } from "react";
-import { PRODUCTS } from "./data/products";
-import type { SalesOrder, OrderLine } from "./data/sales";
+﻿
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Product } from "./data/products";
+import { fetchProducts } from "./data/productsApi";
+import type { SalesOrder } from "./data/sales";
 import { useSalesStore } from "./sales-store";
-import { useInventoryStore } from "./inventory-store";
 import { formatCurrency } from "./design-system/format";
 import { useToast } from "./design-system/toast";
 import { supabase } from "./lib/supabase";
 
-type CatalogProduct = (typeof PRODUCTS)[number];
+type CatalogProduct = Product;
 type CartLine = { product: CatalogProduct; qty: number };
 
 export default function POS() {
   const { addOrder } = useSalesStore();
-  const { products: inventory, refreshStock } = useInventoryStore();
   const toast = useToast();
 
   const [search, setSearch] = useState("");
@@ -21,18 +21,53 @@ export default function POS() {
   const [customerName, setCustomerName] = useState("");
   const [processing, setProcessing] = useState(false);
   const [receipt, setReceipt] = useState<SalesOrder | null>(null);
+
+  const [catalogProducts, setCatalogProducts] = useState<Product[]>([]);
+  const [productsLoading, setProductsLoading] = useState(true);
+  const [productsError, setProductsError] = useState("");
+
   const processingRef = useRef(false);
 
+  async function loadProducts() {
+    setProductsLoading(true);
+    setProductsError("");
+
+    try {
+      const data = await fetchProducts();
+
+      if (!data) {
+        setProductsError("Unable to load products from the database.");
+        return false;
+      }
+
+      setCatalogProducts(data);
+      return true;
+    } catch (error) {
+      console.error("Unable to load POS products:", error);
+      setProductsError("Unable to load products. Please try again.");
+      return false;
+    } finally {
+      setProductsLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadProducts();
+  }, []);
+
   const activeProducts = useMemo(
-    () => PRODUCTS.filter((product) => product.status === "Active"),
-    []
+    () => catalogProducts.filter((product) => product.status === "Active"),
+    [catalogProducts]
   );
 
   const getStock = (sku: string) =>
-    inventory.find((item) => item.sku === sku)?.qty ?? 0;
+    Number(
+      catalogProducts.find((product) => product.sku === sku)?.stockCount ?? 0
+    );
 
   const visibleProducts = activeProducts.filter((product) => {
     const term = search.trim().toLowerCase();
+
     return (
       !term ||
       product.name.toLowerCase().includes(term) ||
@@ -52,6 +87,7 @@ export default function POS() {
 
   function addToCart(product: CatalogProduct) {
     const stock = getStock(product.sku);
+
     if (stock <= 0) {
       toast("This product is out of stock.", "red");
       return;
@@ -90,6 +126,7 @@ export default function POS() {
           if (line.product.sku !== sku) return line;
 
           const nextQty = line.qty + delta;
+
           if (nextQty > stock) {
             toast("Quantity exceeds available stock.", "amber");
             return line;
@@ -168,7 +205,9 @@ export default function POS() {
         customerName: customerName.trim() || "Walk-in Customer",
         date: new Date().toISOString().slice(0, 10),
         items: (sale.items ?? []).map((item) => ({
-          productId: PRODUCTS.find((product) => product.sku === item.sku)?.id ?? 0,
+          productId:
+            catalogProducts.find((product) => product.sku === item.sku)?.id ??
+            0,
           productName: item.productName,
           sku: item.sku,
           qty: Number(item.qty),
@@ -179,7 +218,9 @@ export default function POS() {
         installment: false,
         warrantyAddon: false,
         installation: "",
-        notes: `Walk-in POS sale. Cash received: ${formatCurrency(Number(sale.cash_received))}. Change: ${formatCurrency(Number(sale.change_due))}.`,
+        notes: `Walk-in POS sale. Cash received: ${formatCurrency(
+          Number(sale.cash_received)
+        )}. Change: ${formatCurrency(Number(sale.change_due))}.`,
       };
 
       addOrder(savedOrder);
@@ -189,16 +230,21 @@ export default function POS() {
       setCustomerName("");
       setSearch("");
 
-      const stockRefresh = await refreshStock();
+      const refreshed = await loadProducts();
 
-      if (!stockRefresh.success) {
-        toast("Sale saved, but inventory display could not refresh. Please refresh the page.", "amber");
+      if (!refreshed) {
+        toast(
+          "Sale saved, but the product stock display could not refresh. Please refresh the page.",
+          "amber"
+        );
       } else {
         toast("Sale completed and saved successfully.", "green");
       }
     } catch (error) {
       toast(
-        error instanceof Error ? error.message : "Unable to complete sale. Please try again.",
+        error instanceof Error
+          ? error.message
+          : "Unable to complete sale. Please try again.",
         "red"
       );
     } finally {
@@ -206,6 +252,7 @@ export default function POS() {
       setProcessing(false);
     }
   }
+
   const pageStyle = {
     fontFamily: "Arial, sans-serif",
     color: "#243247",
@@ -245,7 +292,15 @@ export default function POS() {
       `}</style>
 
       <div className="no-print" style={{ marginBottom: 22 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+            flexWrap: "wrap",
+            gap: 12,
+          }}
+        >
           <div>
             <h1 style={{ margin: 0, fontSize: 25, color: "#123b67" }}>
               Point of Sale
@@ -254,18 +309,45 @@ export default function POS() {
               Walk-in customer transactions and cash payments
             </p>
           </div>
-          <div style={{ background: "#eaf2fb", color: "#174b7c", padding: "10px 15px", borderRadius: 9, fontSize: 13, fontWeight: 600 }}>
+
+          <div
+            style={{
+              background: "#eaf2fb",
+              color: "#174b7c",
+              padding: "10px 15px",
+              borderRadius: 9,
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
             Walk-in POS
           </div>
         </div>
       </div>
 
-      <div className="no-print" style={{ display: "grid", gridTemplateColumns: "minmax(0, 1.5fr) minmax(320px, 0.9fr)", gap: 18, alignItems: "start" }}>
+      <div
+        className="no-print"
+        style={{
+          display: "grid",
+          gridTemplateColumns: "minmax(0, 1.5fr) minmax(320px, 0.9fr)",
+          gap: 18,
+          alignItems: "start",
+        }}
+      >
         <section style={panelStyle}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginBottom: 14 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              gap: 12,
+              flexWrap: "wrap",
+              marginBottom: 14,
+            }}
+          >
             <h2 style={{ margin: 0, fontSize: 17 }}>Product Catalog</h2>
             <span style={{ color: "#738196", fontSize: 12 }}>
-              {visibleProducts.length} products
+              {productsLoading ? "Loading..." : `${visibleProducts.length} products`}
             </span>
           </div>
 
@@ -273,88 +355,271 @@ export default function POS() {
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder="Search product name, SKU, or category..."
-            style={{ width: "100%", boxSizing: "border-box", padding: 12, border: "1px solid #d8e0e9", borderRadius: 8, marginBottom: 16, fontSize: 13 }}
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              padding: 12,
+              border: "1px solid #d8e0e9",
+              borderRadius: 8,
+              marginBottom: 16,
+              fontSize: 13,
+            }}
           />
 
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(205px, 1fr))", gap: 12 }}>
-            {visibleProducts.map((product) => {
-              const stock = getStock(product.sku);
-              const unavailable = stock <= 0;
-
-              return (
-                <div key={product.id} style={{ border: "1px solid #e4eaf1", borderRadius: 10, padding: 14, display: "flex", flexDirection: "column", gap: 8 }}>
-                  <div style={{ fontSize: 11, color: "#7b899b" }}>
-                    {product.category}
-                  </div>
-                  <div style={{ fontSize: 14, fontWeight: 700, lineHeight: 1.4, minHeight: 40 }}>
-                    {product.name}
-                  </div>
-                  <div style={{ fontSize: 11, color: "#8290a1" }}>
-                    SKU: {product.sku}
-                  </div>
-                  <div style={{ fontSize: 17, fontWeight: 700, color: "#174b7c" }}>
-                    {formatCurrency(product.retailPrice)}
-                  </div>
-                  <div style={{ fontSize: 12, color: unavailable ? "#b42318" : stock <= 10 ? "#a15c00" : "#39734d" }}>
-                    {unavailable ? "Out of stock" : `${stock} units available`}
-                  </div>
-                  <button
-                    onClick={() => addToCart(product)}
-                    disabled={unavailable}
-                    style={{ ...buttonStyle, background: unavailable ? "#e6e9ed" : "#174b7c", color: unavailable ? "#77808b" : "#ffffff", marginTop: "auto" }}
-                  >
-                    {unavailable ? "Unavailable" : "Add to Cart"}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-
-          {visibleProducts.length === 0 && (
+          {productsLoading ? (
             <p style={{ color: "#778599", textAlign: "center", padding: 25 }}>
-              No matching products found.
+              Loading products from GFH...
             </p>
+          ) : productsError ? (
+            <div style={{ textAlign: "center", padding: 25 }}>
+              <p style={{ color: "#b42318" }}>{productsError}</p>
+              <button
+                onClick={() => void loadProducts()}
+                style={{
+                  ...buttonStyle,
+                  background: "#174b7c",
+                  color: "#ffffff",
+                }}
+              >
+                Try Again
+              </button>
+            </div>
+          ) : (
+            <>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(auto-fill, minmax(205px, 1fr))",
+                  gap: 12,
+                }}
+              >
+                {visibleProducts.map((product) => {
+                  const stock = getStock(product.sku);
+                  const unavailable = stock <= 0;
+
+                  return (
+                    <div
+                      key={product.id}
+                      style={{
+                        border: "1px solid #e4eaf1",
+                        borderRadius: 10,
+                        padding: 14,
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: 8,
+                      }}
+                    >
+                      <div style={{ fontSize: 11, color: "#7b899b" }}>
+                        {product.category}
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 14,
+                          fontWeight: 700,
+                          lineHeight: 1.4,
+                          minHeight: 40,
+                        }}
+                      >
+                        {product.name}
+                      </div>
+
+                      <div style={{ fontSize: 11, color: "#8290a1" }}>
+                        SKU: {product.sku}
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 17,
+                          fontWeight: 700,
+                          color: "#174b7c",
+                        }}
+                      >
+                        {formatCurrency(product.retailPrice)}
+                      </div>
+
+                      <div
+                        style={{
+                          fontSize: 12,
+                          color: unavailable
+                            ? "#b42318"
+                            : stock <= 10
+                              ? "#a15c00"
+                              : "#39734d",
+                        }}
+                      >
+                        {unavailable
+                          ? "Out of stock"
+                          : `${stock} units available`}
+                      </div>
+
+                      <button
+                        onClick={() => addToCart(product)}
+                        disabled={unavailable}
+                        style={{
+                          ...buttonStyle,
+                          background: unavailable ? "#e6e9ed" : "#174b7c",
+                          color: unavailable ? "#77808b" : "#ffffff",
+                          marginTop: "auto",
+                        }}
+                      >
+                        {unavailable ? "Unavailable" : "Add to Cart"}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {visibleProducts.length === 0 && (
+                <p
+                  style={{
+                    color: "#778599",
+                    textAlign: "center",
+                    padding: 25,
+                  }}
+                >
+                  No matching active products found.
+                </p>
+              )}
+            </>
           )}
         </section>
 
         <section style={{ ...panelStyle, position: "sticky", top: 12 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "center",
+              marginBottom: 14,
+            }}
+          >
             <h2 style={{ margin: 0, fontSize: 17 }}>Current Transaction</h2>
-            <span style={{ fontSize: 12, color: "#738196" }}>{units} units</span>
+            <span style={{ fontSize: 12, color: "#738196" }}>
+              {units} units
+            </span>
           </div>
 
-          <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+          <label
+            style={{
+              display: "block",
+              fontSize: 12,
+              fontWeight: 600,
+              marginBottom: 6,
+            }}
+          >
             Customer name (optional)
           </label>
+
           <input
             value={customerName}
             onChange={(event) => setCustomerName(event.target.value)}
             placeholder="Walk-in Customer"
-            style={{ width: "100%", boxSizing: "border-box", padding: 10, border: "1px solid #d8e0e9", borderRadius: 8, marginBottom: 16 }}
+            style={{
+              width: "100%",
+              boxSizing: "border-box",
+              padding: 10,
+              border: "1px solid #d8e0e9",
+              borderRadius: 8,
+              marginBottom: 16,
+            }}
           />
 
           {cart.length === 0 ? (
-            <div style={{ padding: "35px 10px", textAlign: "center", color: "#8290a1", fontSize: 13 }}>
+            <div
+              style={{
+                padding: "35px 10px",
+                textAlign: "center",
+                color: "#8290a1",
+                fontSize: 13,
+              }}
+            >
               Your cart is empty. Add products from the catalog.
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 12, marginBottom: 16 }}>
+            <div
+              style={{
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+                marginBottom: 16,
+              }}
+            >
               {cart.map((line) => (
-                <div key={line.product.sku} style={{ borderBottom: "1px solid #edf0f4", paddingBottom: 12 }}>
-                  <div style={{ fontWeight: 600, fontSize: 13 }}>{line.product.name}</div>
-                  <div style={{ fontSize: 12, color: "#738196", marginTop: 4 }}>
+                <div
+                  key={line.product.sku}
+                  style={{
+                    borderBottom: "1px solid #edf0f4",
+                    paddingBottom: 12,
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>
+                    {line.product.name}
+                  </div>
+
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: "#738196",
+                      marginTop: 4,
+                    }}
+                  >
                     {formatCurrency(line.product.retailPrice)} each
                   </div>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 9 }}>
-                    <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                      <button onClick={() => changeQuantity(line.product.sku, -1)} style={{ ...buttonStyle, padding: "5px 10px", background: "#edf2f7" }}>−</button>
+
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      marginTop: 9,
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 9,
+                      }}
+                    >
+                      <button
+                        onClick={() => changeQuantity(line.product.sku, -1)}
+                        style={{
+                          ...buttonStyle,
+                          padding: "5px 10px",
+                          background: "#edf2f7",
+                        }}
+                      >
+                        −
+                      </button>
+
                       <strong>{line.qty}</strong>
-                      <button onClick={() => changeQuantity(line.product.sku, 1)} style={{ ...buttonStyle, padding: "5px 10px", background: "#edf2f7" }}>+</button>
+
+                      <button
+                        onClick={() => changeQuantity(line.product.sku, 1)}
+                        style={{
+                          ...buttonStyle,
+                          padding: "5px 10px",
+                          background: "#edf2f7",
+                        }}
+                      >
+                        +
+                      </button>
                     </div>
+
                     <strong style={{ fontSize: 13 }}>
                       {formatCurrency(line.product.retailPrice * line.qty)}
                     </strong>
-                    <button onClick={() => removeFromCart(line.product.sku)} style={{ ...buttonStyle, padding: "5px 8px", background: "#fff0ef", color: "#b42318" }}>
+
+                    <button
+                      onClick={() => removeFromCart(line.product.sku)}
+                      style={{
+                        ...buttonStyle,
+                        padding: "5px 8px",
+                        background: "#fff0ef",
+                        color: "#b42318",
+                      }}
+                    >
                       Remove
                     </button>
                   </div>
@@ -364,32 +629,87 @@ export default function POS() {
           )}
 
           <div style={{ borderTop: "1px solid #e5eaf0", paddingTop: 14 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 14, fontSize: 15 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginBottom: 14,
+                fontSize: 15,
+              }}
+            >
               <strong>Total Amount</strong>
-              <strong style={{ color: "#174b7c", fontSize: 20 }}>{formatCurrency(total)}</strong>
+              <strong style={{ color: "#174b7c", fontSize: 20 }}>
+                {formatCurrency(total)}
+              </strong>
             </div>
 
-            <label style={{ display: "block", fontSize: 12, fontWeight: 600, marginBottom: 6 }}>
+            <label
+              style={{
+                display: "block",
+                fontSize: 12,
+                fontWeight: 600,
+                marginBottom: 6,
+              }}
+            >
               Cash Received (₱)
             </label>
+
             <input
               type="number"
               min="0"
               value={cashReceived}
               onChange={(event) => setCashReceived(event.target.value)}
               placeholder="Enter amount received"
-              style={{ width: "100%", boxSizing: "border-box", padding: 11, border: "1px solid #d8e0e9", borderRadius: 8, marginBottom: 12 }}
+              style={{
+                width: "100%",
+                boxSizing: "border-box",
+                padding: 11,
+                border: "1px solid #d8e0e9",
+                borderRadius: 8,
+                marginBottom: 12,
+              }}
             />
 
-            <div style={{ display: "flex", justifyContent: "space-between", padding: 12, background: "#f0f6fc", borderRadius: 8, marginBottom: 14 }}>
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                padding: 12,
+                background: "#f0f6fc",
+                borderRadius: 8,
+                marginBottom: 14,
+              }}
+            >
               <strong style={{ fontSize: 13 }}>Change</strong>
-              <strong style={{ fontSize: 17, color: "#237447" }}>{formatCurrency(change)}</strong>
+              <strong style={{ fontSize: 17, color: "#237447" }}>
+                {formatCurrency(change)}
+              </strong>
             </div>
 
             <button
               onClick={completeSale}
-              disabled={processing || cart.length === 0 || cash < total || total <= 0}
-              style={{ ...buttonStyle, width: "100%", padding: 14, background: processing || cart.length === 0 || cash < total || total <= 0 ? "#aebbc9" : "#167344", color: "#ffffff", fontSize: 14 }}
+              disabled={
+                processing ||
+                productsLoading ||
+                cart.length === 0 ||
+                cash < total ||
+                total <= 0
+              }
+              style={{
+                ...buttonStyle,
+                width: "100%",
+                padding: 14,
+                background:
+                  processing ||
+                  productsLoading ||
+                  cart.length === 0 ||
+                  cash < total ||
+                  total <= 0
+                    ? "#aebbc9"
+                    : "#167344",
+                color: "#ffffff",
+                fontSize: 14,
+              }}
             >
               {processing ? "Processing..." : "Complete Sale"}
             </button>
@@ -400,7 +720,13 @@ export default function POS() {
                 setCashReceived("");
                 setCustomerName("");
               }}
-              style={{ ...buttonStyle, width: "100%", marginTop: 8, background: "#f0f2f5", color: "#526174" }}
+              style={{
+                ...buttonStyle,
+                width: "100%",
+                marginTop: 8,
+                background: "#f0f2f5",
+                color: "#526174",
+              }}
             >
               Clear Transaction
             </button>
@@ -409,14 +735,30 @@ export default function POS() {
       </div>
 
       {receipt && (
-        <section className="pos-receipt" style={{ ...panelStyle, maxWidth: 520, margin: "24px auto", padding: 26 }}>
-          <div style={{ textAlign: "center", borderBottom: "1px dashed #aeb8c4", paddingBottom: 16 }}>
+        <section
+          className="pos-receipt"
+          style={{
+            ...panelStyle,
+            maxWidth: 520,
+            margin: "24px auto",
+            padding: 26,
+          }}
+        >
+          <div
+            style={{
+              textAlign: "center",
+              borderBottom: "1px dashed #aeb8c4",
+              paddingBottom: 16,
+            }}
+          >
             <h2 style={{ margin: 0, color: "#123b67" }}>GFH CORP</h2>
             <p style={{ margin: "5px 0", fontSize: 12 }}>Home Appliances</p>
             <strong style={{ fontSize: 16 }}>SALES RECEIPT</strong>
+
             <p style={{ margin: "8px 0 0", fontSize: 12 }}>
               Transaction: {receipt.orderNumber}
             </p>
+
             <p style={{ margin: "4px 0 0", fontSize: 12 }}>
               Date: {receipt.date}
             </p>
@@ -427,19 +769,42 @@ export default function POS() {
             <div style={{ marginTop: 5 }}>Payment: Cash</div>
           </div>
 
-          <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
+          <table
+            style={{
+              width: "100%",
+              borderCollapse: "collapse",
+              fontSize: 12,
+            }}
+          >
             <thead>
-              <tr style={{ borderBottom: "1px solid #aeb8c4", textAlign: "left" }}>
+              <tr
+                style={{
+                  borderBottom: "1px solid #aeb8c4",
+                  textAlign: "left",
+                }}
+              >
                 <th style={{ padding: "8px 4px" }}>Item</th>
-                <th style={{ padding: "8px 4px", textAlign: "center" }}>Qty</th>
-                <th style={{ padding: "8px 4px", textAlign: "right" }}>Amount</th>
+                <th style={{ padding: "8px 4px", textAlign: "center" }}>
+                  Qty
+                </th>
+                <th style={{ padding: "8px 4px", textAlign: "right" }}>
+                  Amount
+                </th>
               </tr>
             </thead>
+
             <tbody>
               {receipt.items.map((item) => (
-                <tr key={item.sku} style={{ borderBottom: "1px solid #edf0f4" }}>
-                  <td style={{ padding: "9px 4px" }}>{item.productName}</td>
-                  <td style={{ padding: "9px 4px", textAlign: "center" }}>{item.qty}</td>
+                <tr
+                  key={item.sku}
+                  style={{ borderBottom: "1px solid #edf0f4" }}
+                >
+                  <td style={{ padding: "9px 4px" }}>
+                    {item.productName}
+                  </td>
+                  <td style={{ padding: "9px 4px", textAlign: "center" }}>
+                    {item.qty}
+                  </td>
                   <td style={{ padding: "9px 4px", textAlign: "right" }}>
                     {formatCurrency(item.qty * item.unitPrice)}
                   </td>
@@ -448,14 +813,44 @@ export default function POS() {
             </tbody>
           </table>
 
-          <div style={{ borderTop: "1px dashed #aeb8c4", marginTop: 12, paddingTop: 12, fontSize: 13 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 7 }}>
-              <strong>Total</strong><strong>{formatCurrency(receipt.total)}</strong>
+          <div
+            style={{
+              borderTop: "1px dashed #aeb8c4",
+              marginTop: 12,
+              paddingTop: 12,
+              fontSize: 13,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginBottom: 7,
+              }}
+            >
+              <strong>Total</strong>
+              <strong>{formatCurrency(receipt.total)}</strong>
             </div>
-            <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 7 }}>
+
+            <div
+              style={{
+                display: "flex",
+                justifyContent: "space-between",
+                marginBottom: 7,
+              }}
+            >
               <span>Cash received</span>
-              <span>{formatCurrency(Number(receipt.notes.match(/Cash received: ₱([\d,]+)/)?.[1]?.replace(/,/g, "") || 0))}</span>
+              <span>
+                {formatCurrency(
+                  Number(
+                    receipt.notes
+                      .match(/Cash received: ₱([\d,]+)/)?.[1]
+                      ?.replace(/,/g, "") || 0
+                  )
+                )}
+              </span>
             </div>
+
             <div style={{ display: "flex", justifyContent: "space-between" }}>
               <strong>Change</strong>
               <strong>{receipt.notes.split("Change: ")[1] || "—"}</strong>
@@ -466,21 +861,43 @@ export default function POS() {
             Thank you for shopping with GFH Corp!
           </p>
 
-          <div className="no-print" style={{ display: "flex", gap: 10, marginTop: 18 }}>
-            <button onClick={() => window.print()} style={{ ...buttonStyle, flex: 1, background: "#174b7c", color: "#fff" }}>
+          <div
+            className="no-print"
+            style={{ display: "flex", gap: 10, marginTop: 18 }}
+          >
+            <button
+              onClick={() => window.print()}
+              style={{
+                ...buttonStyle,
+                flex: 1,
+                background: "#174b7c",
+                color: "#fff",
+              }}
+            >
               Print Receipt
             </button>
-            <button onClick={() => setReceipt(null)} style={{ ...buttonStyle, background: "#edf0f4", color: "#526174" }}>
+
+            <button
+              onClick={() => setReceipt(null)}
+              style={{
+                ...buttonStyle,
+                background: "#edf0f4",
+                color: "#526174",
+              }}
+            >
               Close
             </button>
           </div>
         </section>
       )}
 
-      <div className="no-print" style={{ marginTop: 18, color: "#7b899b", fontSize: 11 }}>
-        POS transactions are saved in the database. Stock quantities are synchronized with the shared inventory.
+      <div
+        className="no-print"
+        style={{ marginTop: 18, color: "#7b899b", fontSize: 11 }}
+      >
+        POS transactions are saved in the database. Product information and
+        stock quantities are loaded from Supabase.
       </div>
     </div>
   );
 }
-

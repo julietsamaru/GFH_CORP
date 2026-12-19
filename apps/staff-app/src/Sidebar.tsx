@@ -1,6 +1,4 @@
 
-// Unified GFH Home Appliances sidebar.
-// `division` subtitle text differs between apps.
 import type { ReactNode } from "react";
 import { color, font, motion, radius } from "./design-system/tokens";
 import {
@@ -34,7 +32,7 @@ export const NAV_ITEMS: {
   { key: "products", label: "Products", icon: (s) => <IconProducts size={s} /> },
   { key: "procurement", label: "Supplier & Procurement", icon: (s) => <IconSupplier size={s} /> },
   { key: "sales", label: "Sales & Customers", icon: (s) => <IconSales size={s} /> },
-  { key: "pos", label: "Point of Sale (POS)", icon: (s) => <IconMoney size={s} /> },
+  { key: "pos", label: "Point of Sale", icon: (s) => <IconMoney size={s} /> },
   { key: "reports", label: "Reports & Admin", icon: (s) => <IconReports size={s} /> },
 ];
 
@@ -57,94 +55,175 @@ export function Sidebar({
   userInitials: string;
   userRole: string;
 }) {
-  const width = collapsed ? 64 : 240;
+  const isAdmin = import.meta.env.VITE_PORTAL === "admin";
+  const width = collapsed ? 70 : isAdmin ? 258 : 238;
 
   const visibleNavItems = NAV_ITEMS.filter((item) => {
-    if (userRole === "Admin") return true;
-
-    if (userRole === "Manager") {
-      return item.key !== "reports";
+    if (isAdmin) {
+      if (userRole === "Admin") return true;
+      if (userRole === "Manager") return item.key !== "reports";
+      return false;
     }
 
-    if (userRole === "Staff") {
-      return item.key === "dashboard" || item.key === "pos";
-    }
-
-    return false;
+    return item.key === "dashboard" || item.key === "pos";
   });
 
+  const theme = isAdmin
+    ? {
+        background: "#14243D",
+        accent: "#B8C9E0",
+        active: "#294365",
+        muted: "#A9B9CE",
+        border: "rgba(255,255,255,0.12)",
+        eyebrow: "MANAGEMENT",
+        subtitle: "Administration workspace",
+      }
+    : {
+        background: "#1765A5",
+        accent: "#D8ECFF",
+        active: "#0F518A",
+        muted: "#D2E9FC",
+        border: "rgba(255,255,255,0.2)",
+        eyebrow: "OPERATIONS",
+        subtitle: "Staff workspace",
+      };
+
   return (
-    <div
+    <aside
       style={{
         width,
         flexShrink: 0,
-        background: color.gfa800,
+        background: theme.background,
         display: "flex",
         flexDirection: "column",
         transition: `width ${motion.base}`,
         overflow: "hidden",
+        color: "#FFFFFF",
       }}
     >
-      {/* Wordmark */}
       <div
         style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: collapsed ? "center" : "space-between",
-          padding: collapsed ? "20px 0" : "20px 18px 16px",
+          padding: collapsed ? "22px 0" : "24px 18px 20px",
+          borderBottom: `1px solid ${theme.border}`,
         }}
       >
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: collapsed ? "center" : "space-between",
+            gap: 10,
+          }}
+        >
+          {!collapsed && (
+            <div>
+              <div
+                style={{
+                  fontFamily: font.serif,
+                  fontWeight: 700,
+                  fontSize: 19,
+                  color: "#FFFFFF",
+                  whiteSpace: "nowrap",
+                }}
+              >
+                GFH Corp
+              </div>
+              <div
+                style={{
+                  fontFamily: font.sans,
+                  fontSize: 10,
+                  color: theme.accent,
+                  marginTop: 5,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                }}
+              >
+                Home Appliances
+              </div>
+            </div>
+          )}
+
+          <button
+            onClick={onToggle}
+            aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+            style={{
+              background: "rgba(255,255,255,0.1)",
+              border: "none",
+              cursor: "pointer",
+              color: "#FFFFFF",
+              display: "flex",
+              minWidth: 34,
+              minHeight: 34,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radius.control,
+              flexShrink: 0,
+            }}
+          >
+            <IconMenu size={18} />
+          </button>
+        </div>
+
         {!collapsed && (
-          <div>
+          <div
+            style={{
+              marginTop: 22,
+              padding: "10px 11px",
+              borderRadius: 8,
+              background: "rgba(255,255,255,0.09)",
+            }}
+          >
             <div
               style={{
-                fontFamily: font.serif,
+                color: theme.accent,
+                fontSize: 9,
                 fontWeight: 700,
-                fontSize: 16,
-                color: color.white,
-                whiteSpace: "nowrap",
+                letterSpacing: "0.14em",
               }}
             >
-              GFH Corp
+              {theme.eyebrow}
             </div>
             <div
               style={{
-                fontFamily: font.sans,
-                fontSize: 11,
-                color: color.gfa200,
+                color: "#FFFFFF",
+                fontSize: 12,
+                fontWeight: 600,
+                marginTop: 4,
                 whiteSpace: "nowrap",
               }}
             >
-              {division}
+              {theme.subtitle}
             </div>
           </div>
         )}
-
-        <button
-          onClick={onToggle}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          style={{
-            background: "none",
-            border: "none",
-            cursor: "pointer",
-            color: color.gfa200,
-            display: "flex",
-            minWidth: 32,
-            minHeight: 32,
-            alignItems: "center",
-            justifyContent: "center",
-            borderRadius: radius.control,
-            flexShrink: 0,
-          }}
-        >
-          <IconMenu size={18} />
-        </button>
       </div>
 
-      {/* Role-filtered navigation */}
-      <nav style={{ flex: 1, padding: "8px 10px", overflowY: "auto" }}>
+      <nav
+        aria-label={isAdmin ? "Administration navigation" : "Staff operations navigation"}
+        style={{
+          flex: 1,
+          padding: "22px 11px",
+          overflowY: "auto",
+        }}
+      >
+        {!collapsed && (
+          <div
+            style={{
+              color: theme.accent,
+              fontSize: 9,
+              fontWeight: 700,
+              letterSpacing: "0.13em",
+              padding: "0 10px",
+              marginBottom: 12,
+            }}
+          >
+            {isAdmin ? "MANAGEMENT MENU" : "DAILY WORK"}
+          </div>
+        )}
+
         {visibleNavItems.map((item) => {
           const isActive = item.key === activeNav;
+          const isPrimaryStaffAction = !isAdmin && item.key === "pos";
 
           return (
             <button
@@ -154,51 +233,63 @@ export function Sidebar({
               style={{
                 display: "flex",
                 alignItems: "center",
-                gap: 11,
+                gap: 12,
                 width: "100%",
-                padding: collapsed ? "11px 0" : "10px 12px",
+                padding: collapsed ? "13px 0" : "13px 12px",
                 justifyContent: collapsed ? "center" : "flex-start",
-                marginBottom: 3,
+                marginBottom: 7,
                 background: isActive
-                  ? "rgba(255,255,255,0.12)"
-                  : "transparent",
-                borderStyle: "solid",
-                borderWidth: "0 0 0 3px",
-                borderColor: isActive
-                  ? `transparent transparent transparent ${color.gfa300}`
-                  : "transparent",
-                borderRadius: radius.control,
+                  ? theme.active
+                  : isPrimaryStaffAction
+                    ? "rgba(255,255,255,0.14)"
+                    : "transparent",
+                border: isActive
+                  ? "1px solid rgba(255,255,255,0.2)"
+                  : "1px solid transparent",
+                borderRadius: 9,
                 cursor: "pointer",
-                color: isActive ? color.white : color.gfa200,
+                color: "#FFFFFF",
                 fontFamily: font.sans,
                 fontSize: 13,
-                fontWeight: isActive ? 600 : 500,
-                transition: `background ${motion.fast}, color ${motion.fast}`,
+                fontWeight: isActive || isPrimaryStaffAction ? 700 : 500,
+                transition: `background ${motion.fast}`,
                 whiteSpace: "nowrap",
                 textAlign: "left",
               }}
             >
               <span style={{ display: "flex", flexShrink: 0 }}>
-                {item.icon(18)}
+                {item.icon(19)}
               </span>
-              {!collapsed && item.label}
+              {!collapsed && (
+                <span style={{ flex: 1 }}>{item.label}</span>
+              )}
+              {!collapsed && isPrimaryStaffAction && (
+                <span
+                  style={{
+                    fontSize: 9,
+                    color: theme.accent,
+                    letterSpacing: "0.06em",
+                  }}
+                >
+                  OPEN
+                </span>
+              )}
             </button>
           );
         })}
       </nav>
 
-      {/* User mini-card */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 10,
-          padding: collapsed ? "14px 0" : "14px 16px",
-          borderTop: "1px solid rgba(255,255,255,0.12)",
+          gap: 11,
+          padding: collapsed ? "17px 0" : "17px 15px",
+          borderTop: `1px solid ${theme.border}`,
           justifyContent: collapsed ? "center" : "flex-start",
         }}
       >
-        <Avatar initials={userInitials} size={30} />
+        <Avatar initials={userInitials} size={34} />
 
         {!collapsed && (
           <div style={{ minWidth: 0 }}>
@@ -207,7 +298,7 @@ export function Sidebar({
                 fontFamily: font.sans,
                 fontSize: 12.5,
                 fontWeight: 600,
-                color: color.white,
+                color: "#FFFFFF",
                 whiteSpace: "nowrap",
                 overflow: "hidden",
                 textOverflow: "ellipsis",
@@ -218,8 +309,9 @@ export function Sidebar({
             <div
               style={{
                 fontFamily: font.sans,
-                fontSize: 11,
-                color: color.gfa200,
+                fontSize: 10,
+                color: theme.accent,
+                marginTop: 3,
               }}
             >
               {userRole}
@@ -227,6 +319,6 @@ export function Sidebar({
           </div>
         )}
       </div>
-    </div>
+    </aside>
   );
 }

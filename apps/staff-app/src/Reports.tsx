@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, BarChart, Bar, Cell, LabelList, PieChart, Pie } from "recharts";
 import { color, font, chartTheme } from "./design-system/tokens";
 import { formatCurrency, formatCurrencyCompact, formatNumber, formatDate } from "./design-system/format";
@@ -8,12 +8,12 @@ import { Select } from "./design-system/inputs";
 import { AdministrationTab, type AdminRole } from "./design-system/admin";
 import { IconMoney, IconInventory, IconReports, IconShieldCheck, IconTrendUp, IconTrendDown } from "./design-system/icons";
 import { PRODUCTS, CATEGORIES, type Category } from "./data/products";
-import { CUSTOMERS } from "./data/sales";
 import { buildLedger, dateKey, CHANNELS, type Channel, type LedgerRow } from "./data/ledger";
 import { ADMIN_USERS, AUDIT_SEED, NOTIFICATION_OPTIONS } from "./data/admin";
 import { useSalesStore } from "./sales-store";
+import { supabase } from "./lib/supabase";
 
-// ─── Period arithmetic (selector layer) ───────────────────────────────────
+// Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ Period arithmetic (selector layer) Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡
 
 type DateRange = "7D" | "30D" | "90D" | "YTD" | "YEAR";
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
@@ -116,7 +116,7 @@ const pct = (n: number, d: number) => (d > 0 ? (n / d) * 100 : 0);
 const round1 = (n: number) => Math.round(n * 10) / 10;
 const change = (cur: number, prev: number) => (prev > 0 ? round1(((cur - prev) / prev) * 100) : undefined);
 
-// ─── Chart tooltips ────────────────────────────────────────────────────
+// Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ Chart tooltips Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡
 
 type TrendPoint = { label: string; prevLabel: string; cur: number; prev: number };
 
@@ -141,16 +141,33 @@ function TrendTooltip({ active, payload }: { active?: boolean; payload?: Array<{
 
 const RAMP = [color.gfa800, color.gfa500, color.gfa300, color.gfa200, color.gfa100];
 
-// ─── Reports tab ────────────────────────────────────────────────────────
+// Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ Reports tab Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡
 
 type ReportView = "overview" | "products";
 
+type HistoricalReport = {
+  monthly_sales: Array<{
+    year_month: string;
+    net_sales: number;
+    quantity: number;
+    gross_profit: number;
+  }>;
+  sales_summary?: {
+    net_sales: number;
+    gross_profit: number;
+    quantity: number;
+    records: number;
+    earliest_date: string;
+    latest_date: string;
+  };
+};
+
 function ReportsTab() {
-  const { orders } = useSalesStore();
   const today = useMemo(() => {
     const n = new Date();
     return new Date(n.getFullYear(), n.getMonth(), n.getDate());
   }, []);
+  const { orders } = useSalesStore();
   const ledger = useMemo(() => buildLedger(orders), [orders]);
 
   const [range, setRange] = useState<DateRange>("30D");
@@ -159,60 +176,79 @@ function ReportsTab() {
   const [channel, setChannel] = useState<Channel | "">("");
   const [view, setView] = useState<ReportView>("overview");
   const [productSearch, setProductSearch] = useState("");
+  const [historicalReport, setHistoricalReport] = useState<HistoricalReport | null>(null);
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadHistoricalReport() {
+      const { data, error } = await supabase.rpc("get_admin_historical_report");
+
+      if (error) {
+        console.error("Unable to load Supabase historical report:", error);
+        return;
+      }
+
+      if (active && data) {
+        setHistoricalReport(data as HistoricalReport);
+      }
+    }
+
+    void loadHistoricalReport();
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const b = useMemo(() => boundsFor(range, today, selectedYear), [range, today, selectedYear]);
   const curBuckets = useMemo(() => bucketsFor(range, b.start, b.end), [range, b]);
   const prevBuckets = useMemo(() => bucketsFor(range, b.prevStart, b.prevEnd), [range, b]);
 
   const filtered = useMemo(() => ledger.filter((r) => (!category || r.category === category) && (!channel || r.channel === channel)), [ledger, category, channel]);
-  // Three-year Total Sales history (filtered by category and channel)
+  // Four-year Total Sales history from Supabase.
+  // These annual totals are overall historical figures, not category/channel-filtered totals.
   const salesHistory = useMemo(() => {
-    const years = [2024, 2025, 2026];
+    const years = [2023, 2024, 2025, 2026];
 
     const monthly = MONTHS.map((month, index) => {
       const result: Record<string, string | number> = { month };
+
       for (const year of years) {
         result[`sales${year}`] = 0;
+        result[`units${year}`] = 0;
       }
-      for (const row of filtered) {
-        const year = Number(row.date.slice(0, 4));
-        const monthIndex = Number(row.date.slice(5, 7)) - 1;
+
+      for (const row of historicalReport?.monthly_sales ?? []) {
+        const year = Number(row.year_month.slice(0, 4));
+        const monthIndex = Number(row.year_month.slice(5, 7)) - 1;
+
         if (years.includes(year) && monthIndex === index) {
-          result[`sales${year}`] = Number(result[`sales${year}`]) + row.revenue;
+          result[`sales${year}`] =
+            Number(result[`sales${year}`]) + Number(row.net_sales ?? 0);
+
+          result[`units${year}`] =
+            Number(result[`units${year}`]) + Number(row.quantity ?? 0);
         }
       }
+
       return result;
     });
 
-    const annual = years.map((year) => {
-      const revenue = monthly.reduce(
-        (sum, row) => sum + Number(row[`sales${year}`]),
+    const annual = years.map((year) => ({
+      year,
+      revenue: monthly.reduce(
+        (sum, row) => sum + Number(row[`sales${year}`] ?? 0),
         0
-      );
-
-      const transactions = orders.filter((order) => {
-        if (order.date.slice(0, 4) !== String(year) || order.status === "Cancelled") {
-          return false;
-        }
-
-        const customer = CUSTOMERS.find((item) => item.id === order.customerId);
-        const orderChannel = order.orderNumber.startsWith("WEB-")
-          ? "Direct Consumer"
-          : customer?.type ?? "Direct Consumer";
-
-        return order.items.some((line) => {
-          const product = PRODUCTS.find((item) => item.id === line.productId);
-          return !!product &&
-            (!category || product.category === category) &&
-            (!channel || orderChannel === channel);
-        });
-      }).length;
-
-      return { year, revenue, transactions };
-    });
+      ),
+      units: monthly.reduce(
+        (sum, row) => sum + Number(row[`units${year}`] ?? 0),
+        0
+      ),
+    }));
 
     return { monthly, annual };
-  }, [filtered, orders, category, channel]);
+  }, [historicalReport]);
 
   const days = useMemo(() => byDay(filtered), [filtered]);
   const cur = useMemo(() => sumBuckets(days, curBuckets), [days, curBuckets]);
@@ -220,20 +256,43 @@ function ReportsTab() {
   const curT = useMemo(() => total(cur), [cur]);
   const prevT = useMemo(() => total(prev), [prev]);
 
+  // All-time net sales are independent of the currently selected date/category/channel filters.
+  // Fall back to the sum of monthly historical sales while retaining compatibility with the RPC summary.
+  const allTimeSales = Number(
+    historicalReport?.sales_summary?.net_sales ??
+      salesHistory.annual.reduce((sum, item) => sum + item.revenue, 0)
+  );
+
+  const totalSalesCard = (
+    <div style={{ marginBottom: 20 }}>
+      <KPICard
+        label="Total Sales"
+        value={formatCurrency(allTimeSales)}
+        caption={
+          historicalReport
+            ? "All-time historical net sales (2023–2026)"
+            : "Loading historical sales from Supabase..."
+        }
+        icon={<IconMoney size={18} />}
+        info="Total net sales from Supabase historical sales records. This figure is not changed by the date, category, or sales channel filters."
+      />
+    </div>
+  );
+
   // Rows inside each period, for category / product breakdowns
   const curRows = useMemo(() => filtered.filter((r) => r.date >= dateKey(b.start) && r.date <= dateKey(b.end)), [filtered, b]);
   const prevRows = useMemo(() => filtered.filter((r) => r.date >= dateKey(b.prevStart) && r.date <= dateKey(b.prevEnd)), [filtered, b]);
 
   const trend: TrendPoint[] = cur.map((a, i) => ({ label: curBuckets[i].label, prevLabel: prevBuckets[i]?.label ?? "", cur: a.revenue, prev: prev[i]?.revenue ?? 0 }));
 
-  // KPI definitions — each metric knows how to compute itself from an Agg
+  // KPI definitions Î“Ã‡Ã¶ each metric knows how to compute itself from an Agg
   const metrics = [
-    { key: "rev", label: "Revenue", icon: <IconMoney size={18} />, val: (a: Agg) => a.revenue, fmt: (n: number) => formatCurrencyCompact(n), info: "Units sold × selling price for the period, using the price tier for each sales channel (dealer, distributor, retail).", lowerIsBetter: false },
+    { key: "rev", label: "Revenue", icon: <IconMoney size={18} />, val: (a: Agg) => a.revenue, fmt: (n: number) => formatCurrencyCompact(n), info: "Units sold â”œÃ¹ selling price for the period, using the price tier for each sales channel (dealer, distributor, retail).", lowerIsBetter: false },
     { key: "units", label: "Units sold", icon: <IconInventory size={18} />, val: (a: Agg) => a.units, fmt: (n: number) => formatNumber(n), info: "Units invoiced in the period, before returns.", lowerIsBetter: false },
-    { key: "profit", label: "Gross profit", icon: <IconReports size={18} />, val: (a: Agg) => a.revenue - a.cost, fmt: (n: number) => formatCurrencyCompact(n), info: "Revenue minus cost of goods sold (units × unit cost).", lowerIsBetter: false },
-    { key: "margin", label: "Gross margin", icon: <IconTrendUp size={16} />, val: (a: Agg) => pct(a.revenue - a.cost, a.revenue), fmt: (n: number) => `${round1(n)}%`, info: "Gross profit ÷ revenue.", lowerIsBetter: false },
-    { key: "ret", label: "Return rate", icon: <IconShieldCheck size={18} />, val: (a: Agg) => pct(a.returns, a.units), fmt: (n: number) => `${round1(n)}%`, info: "Units returned or claimed under warranty ÷ units sold. Lower is better.", lowerIsBetter: true },
-    { key: "asp", label: "Avg selling price", icon: <IconMoney size={18} />, val: (a: Agg) => (a.units > 0 ? a.revenue / a.units : 0), fmt: (n: number) => formatCurrencyCompact(n), info: "Revenue ÷ units sold.", lowerIsBetter: false },
+    { key: "profit", label: "Gross profit", icon: <IconReports size={18} />, val: (a: Agg) => a.revenue - a.cost, fmt: (n: number) => formatCurrencyCompact(n), info: "Revenue minus cost of goods sold (units â”œÃ¹ unit cost).", lowerIsBetter: false },
+    { key: "margin", label: "Gross margin", icon: <IconTrendUp size={16} />, val: (a: Agg) => pct(a.revenue - a.cost, a.revenue), fmt: (n: number) => `${round1(n)}%`, info: "Gross profit â”œâ•– revenue.", lowerIsBetter: false },
+    { key: "ret", label: "Return rate", icon: <IconShieldCheck size={18} />, val: (a: Agg) => pct(a.returns, a.units), fmt: (n: number) => `${round1(n)}%`, info: "Units returned or claimed under warranty â”œâ•– units sold. Lower is better.", lowerIsBetter: true },
+    { key: "asp", label: "Avg selling price", icon: <IconMoney size={18} />, val: (a: Agg) => (a.units > 0 ? a.revenue / a.units : 0), fmt: (n: number) => formatCurrencyCompact(n), info: "Revenue â”œâ•– units sold.", lowerIsBetter: false },
   ];
 
   // Category breakdown (current period)
@@ -297,7 +356,7 @@ function ReportsTab() {
     : `${formatDate(b.start)} - ${formatDate(b.end)}, compared with ${formatDate(b.prevStart)} - ${formatDate(b.prevEnd)}`;
 
   const productColumns: Column<(typeof productRows)[number]>[] = [
-    { key: "name", label: "Product", sortable: true, sortValue: (r) => r.name.toLowerCase(), render: (r) => (<div><div style={{ fontFamily: font.sans, fontSize: 13.5, fontWeight: 500, color: color.gfa800 }}>{r.name}</div><div style={{ fontSize: 11, color: color.gfa300 }}>{r.sku} · {r.category}</div></div>) },
+    { key: "name", label: "Product", sortable: true, sortValue: (r) => r.name.toLowerCase(), render: (r) => (<div><div style={{ fontFamily: font.sans, fontSize: 13.5, fontWeight: 500, color: color.gfa800 }}>{r.name}</div><div style={{ fontSize: 11, color: color.gfa300 }}>{r.sku} â”¬â•– {r.category}</div></div>) },
     { key: "units", label: "Units", sortable: true, sortValue: (r) => r.units, render: (r) => formatNumber(r.units) },
     { key: "revenue", label: "Revenue", sortable: true, sortValue: (r) => r.revenue, render: (r) => <span style={{ fontFamily: font.serif, fontWeight: 700, color: color.gfa800 }}>{formatCurrency(r.revenue)}</span> },
     {
@@ -307,7 +366,7 @@ function ReportsTab() {
       sortValue: (r) => r.growth ?? -999,
       render: (r) =>
         r.growth === undefined ? (
-          <span style={{ color: color.gfa200 }}>—</span>
+          <span style={{ color: color.gfa200 }}>Î“Ã‡Ã¶</span>
         ) : (
           <span style={{ display: "inline-flex", alignItems: "center", gap: 4, fontWeight: 600, color: r.growth >= 0 ? color.statusGreen : color.statusRed }}>
             {r.growth >= 0 ? <IconTrendUp /> : <IconTrendDown />}
@@ -333,14 +392,14 @@ function ReportsTab() {
 
   const shownProducts = productRows.filter((r) => !productSearch || r.name.toLowerCase().includes(productSearch.toLowerCase()) || r.sku.toLowerCase().includes(productSearch.toLowerCase()));
 
-  const noData = curT.units === 0;
+  const noData = curT.units === 0 && range !== "YEAR";
 
   return (
     <div>
       <Card style={{ marginBottom: 16, padding: "14px 16px" }}>
         <FilterBar>
           <SegmentedControl value={range} onChange={setRange} options={(["7D", "30D", "90D", "YTD", "YEAR"] as const).map((r) => ({ value: r, label: r }))} />
-          {range === "YEAR" && <Select value={String(selectedYear)} onChange={(v) => setSelectedYear(Number(v))} options={[2024, 2025, 2026].map((year) => ({ value: String(year), label: String(year) }))} />}
+          {range === "YEAR" && <Select value={String(selectedYear)} onChange={(v) => setSelectedYear(Number(v))} options={[2023, 2024, 2025, 2026].map((year) => ({ value: String(year), label: String(year) }))} />}
           <Select value={category} onChange={(v) => setCategory(v as Category | "")} options={[{ value: "", label: "All Categories" }, ...CATEGORIES.map((c) => ({ value: c, label: c }))]} />
           <Select value={channel} onChange={(v) => setChannel(v as Channel | "")} options={[{ value: "", label: "All Sales Channels" }, ...CHANNELS.map((c) => ({ value: c, label: c }))]} />
           <div style={{ marginLeft: "auto" }}>
@@ -348,24 +407,26 @@ function ReportsTab() {
           </div>
         </FilterBar>
         <div style={{ fontFamily: font.sans, fontSize: 12, color: color.gfa300 }}>
-          <strong style={{ color: color.gfa800 }}>{RANGE_LABEL[range]}</strong> · {periodText} · figures in ₱
+          <strong style={{ color: color.gfa800 }}>{RANGE_LABEL[range]}</strong> â”¬â•– {periodText} â”¬â•– figures in Î“Ã©â–’
         </div>
       </Card>
 
-      {range === "YEAR" && (
-        <div style={{ marginBottom: 16, padding: "10px 14px", border: `1px solid ${color.gfa100}`, borderRadius: 8, background: color.gfa50, fontFamily: font.sans, fontSize: 12, color: color.gfa500 }}>
-          Historical sales records for 2024-2026 are simulated for academic demonstration and do not represent actual company transactions.
-        </div>
-      )}
+
 
       <div style={{ marginBottom: 18 }}>
         <Tabs tabs={[{ id: "overview", label: "Overview" }, { id: "products", label: "Product Performance", count: productRows.length }]} active={view} onChange={setView} />
       </div>
 
-      {noData ? (
+      {noData && view === "products" ? (
         <Card><EmptyState icon={<IconReports size={28} />} message="No sales in this period for the selected filters." /></Card>
+      ) : view === "overview" && noData ? (
+        <div>
+          {totalSalesCard}
+          <Card><EmptyState icon={<IconReports size={28} />} message="No sales in this period for the selected filters." /></Card>
+        </div>
       ) : view === "overview" ? (
         <div>
+          {totalSalesCard}
           <div className="grid-kpi" style={{ display: "grid", gap: 16, marginBottom: 20 }}>
             {metrics.map((m) => {
               const c = m.val(curT);
@@ -392,7 +453,7 @@ function ReportsTab() {
                 <div style={{ padding: "20px 20px 12px" }}>
                   <CardHeader
                     title="Total Sales Summary"
-                    subtitle="Annual revenue and completed sales transactions from 2024 to 2026"
+                    subtitle="Annual revenue and units sold from Supabase historical sales records (2023â€“2026)"
                   />
                 </div>
 
@@ -401,18 +462,19 @@ function ReportsTab() {
                     <div key={item.year} style={{ padding: 16, border: `1px solid ${color.gfa100}`, borderRadius: 8, background: color.gfa50 }}>
                       <div style={{ fontFamily: font.sans, fontSize: 13, color: color.gfa500 }}>{item.year} Total Sales</div>
                       <div style={{ fontFamily: font.serif, fontSize: 23, fontWeight: 700, color: color.gfa800, marginTop: 6 }}>{formatCurrency(item.revenue)}</div>
-                      <div style={{ fontFamily: font.sans, fontSize: 12, color: color.gfa500, marginTop: 5 }}>{formatNumber(item.transactions)} sales transactions</div>
+                      <div style={{ fontFamily: font.sans, fontSize: 12, color: color.gfa500, marginTop: 5 }}>{formatNumber(item.units)} units sold</div>
                     </div>
                   ))}
                 </div>
 
                 <div style={{ padding: "0 20px 20px" }}>
-                  <CardHeader title="Monthly Sales Breakdown" subtitle="Monthly revenue comparison in Philippine pesos (₱)" />
+                  <CardHeader title="Monthly Sales Breakdown" subtitle="Monthly revenue comparison in Philippine pesos (Î“Ã©â–’)" />
                   <div style={{ overflowX: "auto", marginTop: 12 }}>
                     <table style={{ width: "100%", borderCollapse: "collapse", fontFamily: font.sans, fontSize: 12, textAlign: "right" }}>
                       <thead>
                         <tr style={{ background: color.gfa50, color: color.gfa800 }}>
                           <th style={{ padding: "11px 12px", textAlign: "left" }}>Month</th>
+                          <th style={{ padding: "11px 12px" }}>2023</th>
                           <th style={{ padding: "11px 12px" }}>2024</th>
                           <th style={{ padding: "11px 12px" }}>2025</th>
                           <th style={{ padding: "11px 12px" }}>2026</th>
@@ -422,6 +484,7 @@ function ReportsTab() {
                         {salesHistory.monthly.map((row) => (
                           <tr key={String(row.month)} style={{ borderBottom: `1px solid ${color.gfa100}`, color: color.gfa800 }}>
                             <td style={{ padding: "10px 12px", textAlign: "left", fontWeight: 600 }}>{row.month}</td>
+                            <td style={{ padding: "10px 12px" }}>{formatCurrency(Number(row.sales2023))}</td>
                             <td style={{ padding: "10px 12px" }}>{formatCurrency(Number(row.sales2024))}</td>
                             <td style={{ padding: "10px 12px" }}>{formatCurrency(Number(row.sales2025))}</td>
                             <td style={{ padding: "10px 12px" }}>{formatCurrency(Number(row.sales2026))}</td>
@@ -441,7 +504,7 @@ function ReportsTab() {
                 </div>
 
                 <div style={{ padding: "0 20px 20px" }}>
-                  <CardHeader title="Three-Year Sales Comparison" subtitle="Monthly sales revenue for 2024, 2025, and 2026" />
+                  <CardHeader title="Four-Year Sales Comparison" subtitle="Monthly net sales revenue for 2023, 2024, 2025, and 2026" />
                   <div style={{ height: 300, marginTop: 12 }}>
                     <ResponsiveContainer width="100%" height="100%">
                       <BarChart data={salesHistory.monthly} margin={{ top: 8, right: 12, left: 8, bottom: 4 }}>
@@ -450,6 +513,7 @@ function ReportsTab() {
                         <YAxis tickFormatter={(value: number) => formatCurrencyCompact(value)} tick={chartTheme.axisTick} axisLine={false} tickLine={false} width={65} />
                         <Tooltip formatter={(value) => formatCurrency(Number(value ?? 0))} contentStyle={chartTheme.tooltipContentStyle} />
                         <Legend wrapperStyle={chartTheme.legendStyle} />
+                        <Bar dataKey="sales2023" name="2023" fill={color.gfa200} radius={[3, 3, 0, 0]} />
                         <Bar dataKey="sales2024" name="2024" fill={color.gfa300} radius={[3, 3, 0, 0]} />
                         <Bar dataKey="sales2025" name="2025" fill={color.gfa500} radius={[3, 3, 0, 0]} />
                         <Bar dataKey="sales2026" name="2026" fill={color.gfa800} radius={[3, 3, 0, 0]} />
@@ -464,7 +528,7 @@ function ReportsTab() {
           <div className="charts-row" style={{ display: "grid", gap: 16, marginBottom: 16 }}>
             <Card padded={false}>
               <div style={{ padding: "20px 20px 0" }}>
-                <CardHeader title="Revenue trend" subtitle={`${range === "YTD" ? "Monthly" : range === "90D" ? "Every 9 days" : "Daily"} revenue in ₱, this period vs prior period`} action={<ExportButton what="revenue trend" />} />
+                <CardHeader title="Revenue trend" subtitle={`${range === "YTD" ? "Monthly" : range === "90D" ? "Every 9 days" : "Daily"} revenue in Î“Ã©â–’, this period vs prior period`} action={<ExportButton what="revenue trend" />} />
               </div>
               <div style={{ padding: "0 20px 20px", height: 280 }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -483,7 +547,7 @@ function ReportsTab() {
 
             <Card padded={false}>
               <div style={{ padding: "20px 20px 0" }}>
-                <CardHeader title="Returns by category" subtitle="Units returned or claimed under warranty" action={<InfoTooltip text="Returned units = units sold × each product's return rate. Shows where quality problems concentrate." />} />
+                <CardHeader title="Returns by category" subtitle="Units returned or claimed under warranty" action={<InfoTooltip text="Returned units = units sold â”œÃ¹ each product's return rate. Shows where quality problems concentrate." />} />
               </div>
               <div style={{ padding: "0 20px 20px" }}>
                 {returnsDonut.length === 0 ? (
@@ -524,7 +588,7 @@ function ReportsTab() {
           <div className="charts-row" style={{ display: "grid", gap: 16 }}>
             <Card padded={false}>
               <div style={{ padding: "20px 20px 0" }}>
-                <CardHeader title="Revenue by category" subtitle={`₱, ${RANGE_LABEL[range].toLowerCase()}`} action={<ExportButton what="category breakdown" />} />
+                <CardHeader title="Revenue by category" subtitle={`Î“Ã©â–’, ${RANGE_LABEL[range].toLowerCase()}`} action={<ExportButton what="category breakdown" />} />
               </div>
               <div style={{ padding: "0 20px 20px", height: Math.max(180, catRows.length * 46 + 30) }}>
                 <ResponsiveContainer width="100%" height="100%">
@@ -566,9 +630,9 @@ function ReportsTab() {
             action={<ExportButton what="product performance" />}
           />
           <FilterBar>
-            <SearchInput value={productSearch} onChange={setProductSearch} placeholder="Search products or SKUs…" />
+            <SearchInput value={productSearch} onChange={setProductSearch} placeholder="Search products or SKUsÎ“Ã‡Âª" />
             <span style={{ fontFamily: font.sans, fontSize: 12, color: color.gfa300, display: "inline-flex", alignItems: "center", gap: 6 }}>
-              Margin = (revenue − cost) ÷ revenue <InfoTooltip text="'vs prior' compares each product's revenue with the same-length prior period. Products with a return rate above 4% are flagged." />
+              Margin = (revenue Î“ÃªÃ† cost) â”œâ•– revenue <InfoTooltip text="'vs prior' compares each product's revenue with the same-length prior period. Products with a return rate above 4% are flagged." />
             </span>
           </FilterBar>
           <Table columns={productColumns} rows={shownProducts} pageSize={8} emptyMessage="No products match your search." />
@@ -578,7 +642,7 @@ function ReportsTab() {
   );
 }
 
-// ─── Module root ────────────────────────────────────────────────────────
+// Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡ Module root Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡Î“Ã¶Ã‡
 
 type TopTab = "reports" | "admin";
 
@@ -594,7 +658,7 @@ export default function Reports({ user }: { user?: { name: string; email: string
     <div>
       <PageHeader
         title="Reports & Administration"
-        description={tab === "reports" ? "Sales performance, margins and returns — change the filters and everything recalculates." : "Users, roles, audit trail and system settings."}
+        description={tab === "reports" ? "Sales performance, margins and returns Î“Ã‡Ã¶ change the filters and everything recalculates." : "Users, roles, audit trail and system settings."}
       />
       {isAdmin && (
         <div style={{ marginBottom: 20 }}>
